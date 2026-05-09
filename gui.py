@@ -1,0 +1,2312 @@
+from datetime import date, datetime
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog, messagebox, simpledialog, ttk
+
+from config import (
+    DATE_FORMAT,
+    DB_PATH,
+    DEFAULT_ADMIN_PASSWORD,
+    DEFAULT_ADMIN_USERNAME,
+    DEFAULT_INSTRUCTOR_PASSWORD,
+    ensure_directories,
+)
+from database import DatabaseManager
+from face_engine import DependencyUnavailableError, FaceEngine
+from models import CameraDevice, Course, DailySummary, UserSession
+from services import AttendanceService
+
+
+APP_BG = "#EDF3F9"
+SURFACE_BG = "#FFFFFF"
+HEADER_BG = "#0F172A"
+HEADER_ACCENT = "#38BDF8"
+TEXT_PRIMARY = "#102033"
+TEXT_MUTED = "#5B6B80"
+
+
+class ScrollableFrame(ttk.Frame):
+    def __init__(self, container, *args, **kwargs):
+        super().__init__(container, *args, **kwargs)
+        self.canvas = tk.Canvas(self, bg=SURFACE_BG, highlightthickness=0)
+        self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.scrollable_frame = ttk.Frame(self.canvas, style="TFrame")
+        
+        self.scrollable_frame.bind(
+            "<Configure>",
+            lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        )
+        
+        self.canvas.create_window((0, 0), window=self.scrollable_frame, anchor="nw")
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.scrollbar.pack(side="right", fill="y")
+        
+        # Enable mouse-wheel scrolling while the pointer is over this scrollable area.
+        for widget in (self, self.canvas, self.scrollable_frame):
+            widget.bind("<Enter>", self._bind_mousewheel)
+            widget.bind("<Leave>", self._unbind_mousewheel)
+    
+    def _on_mousewheel(self, event):
+        if event.delta:
+            self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        elif getattr(event, "num", None) == 4:
+            self.canvas.yview_scroll(-1, "units")
+        elif getattr(event, "num", None) == 5:
+            self.canvas.yview_scroll(1, "units")
+
+    def _bind_mousewheel(self, _event):
+        self.canvas.bind_all("<MouseWheel>", self._on_mousewheel)
+        self.canvas.bind_all("<Button-4>", self._on_mousewheel)
+        self.canvas.bind_all("<Button-5>", self._on_mousewheel)
+
+    def _unbind_mousewheel(self, _event):
+        self.canvas.unbind_all("<MouseWheel>")
+        self.canvas.unbind_all("<Button-4>")
+        self.canvas.unbind_all("<Button-5>")
+
+
+class AttendanceApp(tk.Tk):
+    def __init__(self, service: AttendanceService):
+        super().__init__()
+        self.service = service
+        self.session: UserSession | None = None
+        self.current_instructor = None
+
+        self.camera_lookup: dict[str, int] = {}
+        self.student_lookup: dict[str, str] = {}
+        self.instructor_lookup: dict[str, int] = {}
+        self.course_lookup: dict[str, int] = {}
+        self.my_course_lookup: dict[str, int] = {}
+        self.camera_devices: list[CameraDevice] = []
+
+        self.title("Professional Face Recognition Attendance System")
+        self.geometry("1380x860")
+        self.minsize(1180, 760)
+        self.configure(bg=APP_BG)
+        self.bind("<FocusIn>", self._on_focus_in)
+
+        self.style = ttk.Style(self)
+        self._configure_styles()
+        self._create_variables()
+        self._build_login_screen()
+
+    def _configure_styles(self) -> None:
+        self.style.theme_use("clam")
+        self.style.configure("TFrame", background=APP_BG)
+        self.style.configure("Panel.TLabelframe", background=SURFACE_BG, foreground=TEXT_PRIMARY)
+        self.style.configure(
+            "Panel.TLabelframe.Label",
+            background=SURFACE_BG,
+            foreground=TEXT_PRIMARY,
+            font=("Segoe UI", 11, "bold"),
+        )
+        self.style.configure("TLabel", background=APP_BG, foreground=TEXT_PRIMARY, font=("Segoe UI", 10))
+        self.style.configure("Muted.TLabel", background=APP_BG, foreground=TEXT_MUTED)
+        self.style.configure("Treeview", rowheight=28, font=("Segoe UI", 10), fieldbackground=SURFACE_BG, background=SURFACE_BG)
+        self.style.configure("Treeview.Heading", font=("Segoe UI", 10, "bold"))
+        self.style.configure("TNotebook", background=APP_BG, borderwidth=0)
+        self.style.configure("TNotebook.Tab", padding=(16, 10), font=("Segoe UI", 10, "bold"))
+        self.style.configure("TEntry", padding=6)
+        self.style.configure("TCombobox", padding=4)
+
+    def _create_variables(self) -> None:
+        today_value = date.today().strftime(DATE_FORMAT)
+
+        self.role_var = tk.StringVar(value="Administrator")
+        self.login_identity_label_var = tk.StringVar(value="Admin Username")
+        self.login_identity_var = tk.StringVar(value=DEFAULT_ADMIN_USERNAME)
+        self.login_password_var = tk.StringVar()
+        self.login_message_var = tk.StringVar(value="Sign in to access the platform.")
+        self.status_var = tk.StringVar(value="Welcome. Sign in to continue.")
+
+        self.student_code_var = tk.StringVar()
+        self.student_name_var = tk.StringVar()
+        self.student_department_var = tk.StringVar()
+        self.student_email_var = tk.StringVar()
+        self.editing_student_id = None
+        self.editing_instructor_id = None
+        self.editing_course_id = None
+        self.student_camera_var = tk.StringVar()
+
+        self.instructor_name_var = tk.StringVar()
+        self.instructor_email_var = tk.StringVar()
+        self.instructor_department_var = tk.StringVar()
+        self.instructor_password_var = tk.StringVar(value=DEFAULT_INSTRUCTOR_PASSWORD)
+
+        self.course_code_var = tk.StringVar()
+        self.course_name_var = tk.StringVar()
+        self.course_instructor_var = tk.StringVar()
+        self.course_description_var = tk.StringVar()
+
+        self.student_search_var = tk.StringVar()
+        self.instructor_search_var = tk.StringVar()
+        self.course_search_var = tk.StringVar()
+        self.enrollment_search_var = tk.StringVar()
+
+        self.enrollment_student_var = tk.StringVar()
+        self.enrollment_course_var = tk.StringVar()
+
+        self.admin_report_date_var = tk.StringVar(value=today_value)
+        self.admin_report_course_var = tk.StringVar(value="All Courses")
+        self.admin_report_instructor_var = tk.StringVar(value="All Instructors")
+
+        self.smtp_host_var = tk.StringVar()
+        self.smtp_port_var = tk.StringVar(value="587")
+        self.smtp_username_var = tk.StringVar()
+        self.smtp_password_var = tk.StringVar()
+        self.email_sender_var = tk.StringVar()
+        self.email_recipients_var = tk.StringVar()
+        self.auto_email_var = tk.BooleanVar(value=False)
+        self.default_camera_var = tk.StringVar()
+        self.mask_detection_var = tk.BooleanVar(value=False)
+        self.face_tolerance_var = tk.StringVar(value="0.4")
+        self.admin_current_password_var = tk.StringVar()
+        self.admin_new_password_var = tk.StringVar()
+
+        self.instructor_attendance_course_var = tk.StringVar()
+        self.instructor_attendance_camera_var = tk.StringVar()
+        self.instructor_report_date_var = tk.StringVar(value=today_value)
+        self.instructor_report_course_var = tk.StringVar(value="All My Courses")
+        self.instructor_current_password_var = tk.StringVar()
+        self.instructor_new_password_var = tk.StringVar()
+
+        self.dashboard_students_var = tk.StringVar(value="0")
+        self.dashboard_instructors_var = tk.StringVar(value="0")
+        self.dashboard_courses_var = tk.StringVar(value="0")
+        self.dashboard_enrollments_var = tk.StringVar(value="0")
+        self.dashboard_today_var = tk.StringVar(value="0")
+
+        self.instructor_dashboard_students_var = tk.StringVar(value="0")
+        self.instructor_dashboard_courses_var = tk.StringVar(value="0")
+        self.instructor_dashboard_enrollments_var = tk.StringVar(value="0")
+        self.instructor_dashboard_today_var = tk.StringVar(value="0")
+
+        self.admin_report_scope_var = tk.StringVar(value="0")
+        self.admin_report_present_var = tk.StringVar(value="0")
+        self.admin_report_absent_var = tk.StringVar(value="0")
+
+        self.instructor_report_scope_var = tk.StringVar(value="0")
+        self.instructor_report_present_var = tk.StringVar(value="0")
+        self.instructor_report_absent_var = tk.StringVar(value="0")
+
+    def _clear_window(self) -> None:
+        for widget in self.winfo_children():
+            widget.destroy()
+
+    def _build_login_screen(self) -> None:
+        self._clear_window()
+        self.session = None
+        self.current_instructor = None
+        self.geometry("1100x700")
+
+        shell = tk.Frame(self, bg=APP_BG)
+        shell.pack(fill="both", expand=True, padx=28, pady=28)
+
+        brand = tk.Frame(shell, bg=HEADER_BG)
+        brand.pack(side="left", fill="both", expand=True, padx=(0, 18))
+
+        tk.Label(
+            brand,
+            text="Professional Attendance Platform",
+            bg=HEADER_BG,
+            fg="white",
+            font=("Segoe UI", 22, "bold"),
+            anchor="w",
+        ).pack(fill="x", padx=28, pady=(36, 12))
+        tk.Label(
+            brand,
+            text=(
+                "Course-based face recognition attendance for real institutions.\n"
+                "Manage multiple instructors, multiple courses, and course-specific\n"
+                "attendance from one polished desktop platform."
+            ),
+            bg=HEADER_BG,
+            fg="#CBD5E1",
+            font=("Segoe UI", 12),
+            justify="left",
+            anchor="w",
+        ).pack(fill="x", padx=28)
+        tk.Frame(brand, bg=HEADER_ACCENT, height=4).pack(fill="x", padx=28, pady=(24, 24))
+
+        for item in (
+            "Role-based login for administrators and instructors",
+            "Instructor-course assignments and course enrollments",
+            "Course-based attendance with enrollment checks",
+            "Modern dashboards, reporting, export, and email workflows",
+        ):
+            tk.Label(
+                brand,
+                text=f"• {item}",
+                bg=HEADER_BG,
+                fg="#E2E8F0",
+                font=("Segoe UI", 11),
+                anchor="w",
+            ).pack(fill="x", padx=28, pady=6)
+
+        card = tk.Frame(
+            shell,
+            bg=SURFACE_BG,
+            highlightbackground="#D6E0EA",
+            highlightthickness=1,
+        )
+        card.pack(side="left", fill="both", padx=(18, 0))
+
+        tk.Label(
+            card,
+            text="Sign In",
+            bg=SURFACE_BG,
+            fg=TEXT_PRIMARY,
+            font=("Segoe UI", 20, "bold"),
+        ).pack(anchor="w", padx=28, pady=(28, 8))
+        tk.Label(
+            card,
+            text="Choose your role and continue to the dashboard.",
+            bg=SURFACE_BG,
+            fg=TEXT_MUTED,
+            font=("Segoe UI", 11),
+        ).pack(anchor="w", padx=28, pady=(0, 18))
+
+        form = tk.Frame(card, bg=SURFACE_BG)
+        form.pack(fill="x", padx=28)
+
+        ttk.Label(form, text="Role", style="Muted.TLabel").grid(row=0, column=0, sticky="w", pady=6)
+        role_combo = ttk.Combobox(
+            form,
+            textvariable=self.role_var,
+            values=["Administrator", "Instructor"],
+            state="readonly",
+            width=28,
+        )
+        role_combo.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        role_combo.bind("<<ComboboxSelected>>", lambda _event: self._update_login_role())
+
+        ttk.Label(form, textvariable=self.login_identity_label_var, style="Muted.TLabel").grid(row=2, column=0, sticky="w", pady=6)
+        identity_entry = ttk.Entry(form, textvariable=self.login_identity_var, width=32)
+        identity_entry.grid(row=3, column=0, sticky="ew", pady=(0, 12))
+
+        ttk.Label(form, text="Password", style="Muted.TLabel").grid(row=4, column=0, sticky="w", pady=6)
+        password_entry = ttk.Entry(form, textvariable=self.login_password_var, show="*", width=32)
+        password_entry.grid(row=5, column=0, sticky="ew", pady=(0, 10))
+        password_entry.bind("<Return>", lambda _event: self.login())
+
+        tk.Label(
+            form,
+            textvariable=self.login_message_var,
+            bg=SURFACE_BG,
+            fg="#B91C1C",
+            font=("Segoe UI", 10),
+            justify="left",
+            wraplength=320,
+        ).grid(row=6, column=0, sticky="w", pady=(0, 14))
+
+        button_row = tk.Frame(card, bg=SURFACE_BG)
+        button_row.pack(fill="x", padx=28, pady=(6, 0))
+        ttk.Button(button_row, text="Exit", command=self.destroy).pack(side="right")
+        ttk.Button(button_row, text="Open Dashboard", command=self.login).pack(side="right", padx=(0, 10))
+
+        self.login_hint_label = tk.Label(
+            card,
+            text="Admin demo: admin / admin123",
+            bg=SURFACE_BG,
+            fg=TEXT_MUTED,
+            font=("Segoe UI", 10),
+        )
+        self.login_hint_label.pack(anchor="w", padx=28, pady=(20, 0))
+
+        form.columnconfigure(0, weight=1)
+        self._update_login_role()
+        identity_entry.focus_set()
+
+    def _update_login_role(self) -> None:
+        if self.role_var.get() == "Administrator":
+            self.login_identity_label_var.set("Admin Username")
+            self.login_identity_var.set(DEFAULT_ADMIN_USERNAME)
+            self.login_hint_label.configure(text=f"Admin demo: {DEFAULT_ADMIN_USERNAME} / {DEFAULT_ADMIN_PASSWORD}")
+        else:
+            self.login_identity_label_var.set("Instructor Email")
+            self.login_identity_var.set("")
+            self.login_hint_label.configure(
+                text=f"Instructor accounts are created by the administrator. Default password: {DEFAULT_INSTRUCTOR_PASSWORD}"
+            )
+        self.login_password_var.set("")
+        self.login_message_var.set("Sign in to access the platform.")
+
+    def login(self) -> None:
+        identity = self.login_identity_var.get().strip()
+        password = self.login_password_var.get()
+
+        if self.role_var.get() == "Administrator":
+            session = self.service.authenticate_admin(identity, password)
+        else:
+            session = self.service.authenticate_instructor(identity, password)
+
+        if session is None:
+            self.login_message_var.set("Invalid credentials. Check your role, identity, and password.")
+            self.login_password_var.set("")
+            return
+
+        self.session = session
+        if session.role == "instructor":
+            self.current_instructor = self.service.get_instructor_by_email(session.email)
+        self._build_main_shell()
+
+    def logout(self) -> None:
+        self.login_password_var.set("")
+        self.login_message_var.set("Sign in to access the platform.")
+        self.status_var.set("Signed out.")
+        self._build_login_screen()
+
+    def _build_main_shell(self) -> None:
+        settings = self.service.get_app_settings()
+        self.smtp_host_var.set(settings.smtp_host)
+        self.smtp_port_var.set(str(settings.smtp_port))
+        self.smtp_username_var.set(settings.smtp_username)
+        self.smtp_password_var.set(settings.smtp_password)
+        self.email_sender_var.set(settings.email_sender)
+        self.email_recipients_var.set(settings.email_recipients)
+        self.auto_email_var.set(settings.auto_email_reports)
+        self.mask_detection_var.set(settings.enable_mask_detection)
+        self.face_tolerance_var.set(str(settings.face_recognition_tolerance))
+
+        self._clear_window()
+        self.geometry("1380x860")
+
+        header = tk.Frame(self, bg=HEADER_BG, height=88)
+        header.pack(fill="x")
+        title_frame = tk.Frame(header, bg=HEADER_BG)
+        title_frame.pack(side="left", fill="y", padx=24, pady=16)
+        tk.Label(
+            title_frame,
+            text="Professional Attendance Platform",
+            bg=HEADER_BG,
+            fg="white",
+            font=("Segoe UI", 20, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            title_frame,
+            text="Administrator Workspace" if self.session and self.session.role == "admin" else "Instructor Workspace",
+            bg=HEADER_BG,
+            fg="#C7D2FE",
+            font=("Segoe UI", 11),
+        ).pack(anchor="w")
+
+        right_header = tk.Frame(header, bg=HEADER_BG)
+        right_header.pack(side="right", padx=24, pady=18)
+        tk.Label(
+            right_header,
+            text=self.session.display_name if self.session else "",
+            bg=HEADER_BG,
+            fg="white",
+            font=("Segoe UI", 11, "bold"),
+        ).pack(side="left", padx=(0, 16))
+        ttk.Button(right_header, text="Switch Account", command=self.logout).pack(side="left")
+
+        content = ttk.Frame(self, padding=(18, 18, 18, 10))
+        content.pack(fill="both", expand=True)
+
+        self.main_notebook = ttk.Notebook(content)
+        self.main_notebook.pack(fill="both", expand=True)
+        self.main_notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
+
+        if self.session and self.session.role == "admin":
+            self._build_admin_workspace()
+        else:
+            self._build_instructor_workspace()
+
+        status_bar = ttk.Label(
+            self,
+            textvariable=self.status_var,
+            anchor="w",
+            relief="sunken",
+            padding=(10, 6),
+        )
+        status_bar.pack(fill="x", side="bottom")
+
+        self.refresh_cameras(preferred_index=settings.default_camera_index)
+        self.refresh_all_views()
+
+    def _add_tab(self, title: str) -> ttk.Frame:
+        tab = ttk.Frame(self.main_notebook, padding=16)
+        self.main_notebook.add(tab, text=title)
+        return tab
+
+    def _on_tab_changed(self, event) -> None:
+        self.refresh_all_views()
+
+    def _on_focus_in(self, event) -> None:
+        # Only refresh when the main window itself regains focus, not when focus
+        # moves between child widgets like tree rows and action buttons.
+        if self.session and event.widget is self:
+            self.refresh_all_views()
+
+    def _build_admin_workspace(self) -> None:
+        self.admin_dashboard_tab = self._add_tab("Overview")
+        self.admin_students_tab = self._add_tab("Students")
+        self.admin_instructors_tab = self._add_tab("Instructors")
+        self.admin_courses_tab = self._add_tab("Courses & Enrollment")
+        self.admin_reports_tab = self._add_tab("Reports")
+        self.admin_settings_tab = self._add_tab("Settings")
+
+        self._build_admin_dashboard_tab()
+        self._build_students_tab()
+        self._build_instructors_tab()
+        self._build_courses_tab()
+        self._build_admin_reports_tab()
+        self._build_admin_settings_tab()
+
+    def _build_instructor_workspace(self) -> None:
+        self.instructor_overview_tab = self._add_tab("Overview")
+        self.instructor_attendance_tab = self._add_tab("Course Attendance")
+        self.instructor_reports_tab = self._add_tab("Course Reports")
+        self.instructor_profile_tab = self._add_tab("Profile")
+
+        self._build_instructor_overview_tab()
+        self._build_instructor_attendance_tab()
+        self._build_instructor_reports_tab()
+        self._build_instructor_profile_tab()
+
+    def _build_admin_dashboard_tab(self) -> None:
+        scrollable = ScrollableFrame(self.admin_dashboard_tab)
+        scrollable.pack(fill="both", expand=True)
+        content_frame = scrollable.scrollable_frame
+
+        self._build_card_row(
+            content_frame,
+            [
+                ("Students", self.dashboard_students_var),
+                ("Instructors", self.dashboard_instructors_var),
+                ("Courses", self.dashboard_courses_var),
+                ("Enrollments", self.dashboard_enrollments_var),
+                ("Today's Marks", self.dashboard_today_var),
+            ],
+        )
+        panel = ttk.LabelFrame(
+            content_frame,
+            text="Operations Snapshot",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        panel.pack(fill="both", expand=True)
+        self.admin_overview_text = tk.Text(
+            panel,
+            height=16,
+            wrap="word",
+            bg=SURFACE_BG,
+            fg=TEXT_PRIMARY,
+            relief="flat",
+            font=("Segoe UI", 10),
+        )
+        self.admin_overview_text.pack(fill="both", expand=True)
+
+    def _build_students_tab(self) -> None:
+        scrollable = ScrollableFrame(self.admin_students_tab)
+        scrollable.pack(fill="both", expand=True)
+        content_frame = scrollable.scrollable_frame
+
+        top = ttk.LabelFrame(
+            content_frame,
+            text="Register Student",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        top.pack(fill="x")
+        fields = [
+            ("Student ID", self.student_code_var),
+            ("Full Name", self.student_name_var),
+            ("Department", self.student_department_var),
+            ("Email", self.student_email_var),
+        ]
+        for row, (label, variable) in enumerate(fields):
+            ttk.Label(top, text=label).grid(row=row, column=0, sticky="w", pady=6)
+            ttk.Entry(top, textvariable=variable, width=34).grid(
+                row=row, column=1, sticky="ew", padx=(10, 16), pady=6
+            )
+        ttk.Label(top, text="Camera").grid(row=0, column=2, sticky="w", pady=6)
+        self.student_camera_combo = ttk.Combobox(
+            top, textvariable=self.student_camera_var, state="readonly", width=28
+        )
+        self.student_camera_combo.grid(row=0, column=3, sticky="ew", padx=(10, 0), pady=6)
+        ttk.Button(top, text="Refresh Cameras", command=self.refresh_cameras).grid(
+            row=1, column=3, sticky="ew", pady=6
+        )
+        self.student_button = ttk.Button(
+            top,
+            text="Capture Face & Register",
+            command=self.save_student,
+        )
+        self.student_button.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(14, 0))
+        top.columnconfigure(1, weight=1)
+        top.columnconfigure(3, weight=1)
+
+        table_panel = ttk.LabelFrame(
+            content_frame,
+            text="Registered Students",
+            style="Panel.TLabelframe",
+            padding=16,
+        )
+        table_panel.pack(fill="both", expand=True, pady=(16, 0))
+        
+        # Search frame
+        search_frame = ttk.Frame(table_panel)
+        search_frame.pack(fill="x", pady=(0, 10))
+        ttk.Label(search_frame, text="Search:").pack(side="left")
+        self.student_search_var = tk.StringVar()
+        search_entry = ttk.Entry(search_frame, textvariable=self.student_search_var, width=30)
+        search_entry.pack(side="left", padx=(5, 0))
+        search_entry.bind('<KeyRelease>', lambda e: self._filter_students())
+        ttk.Button(search_frame, text="Clear", command=self._clear_student_search).pack(side="left", padx=(5, 0))
+        
+        columns = ("student_code", "full_name", "department", "email")
+        tree_frame = ttk.Frame(table_panel)
+        tree_frame.pack(fill="both", expand=True)
+        self.student_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=10, selectmode="browse")
+        tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.student_tree.yview)
+        self.student_tree.configure(yscrollcommand=tree_scrollbar.set)
+        for heading, title, width in [
+            ("student_code", "Student ID", 120),
+            ("full_name", "Student Name", 220),
+            ("department", "Department", 180),
+            ("email", "Email", 220),
+        ]:
+            self.student_tree.heading(heading, text=title)
+            self.student_tree.column(
+                heading,
+                width=width,
+                anchor="center" if heading == "student_code" else "w",
+            )
+        self.student_tree.pack(side="left", fill="both", expand=True)
+        tree_scrollbar.pack(side="right", fill="y")
+
+        self._bind_selectable_tree(self.student_tree)
+        self.student_tree.bind("<Double-1>", lambda _event: self.edit_student())
+        
+        # Bind column sorting
+        for col in columns:
+            self.student_tree.heading(col, command=lambda c=col: self._sort_treeview(self.student_tree, c, False))
+
+        action_frame = ttk.Frame(table_panel)
+        action_frame.pack(fill="x", pady=(10, 0))
+        ttk.Button(action_frame, text="Edit Selected", command=self.edit_student).pack(side="left", padx=(0, 8))
+        ttk.Button(action_frame, text="Delete Selected", command=self.delete_student).pack(side="left")
+
+    def _build_instructors_tab(self) -> None:
+        scrollable = ScrollableFrame(self.admin_instructors_tab)
+        scrollable.pack(fill="both", expand=True)
+        content_frame = scrollable.scrollable_frame
+
+        top = ttk.LabelFrame(
+            content_frame,
+            text="Add Instructor",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        top.pack(fill="x")
+        fields = [
+            ("Full Name", self.instructor_name_var),
+            ("Email", self.instructor_email_var),
+            ("Department", self.instructor_department_var),
+            ("Initial Password", self.instructor_password_var),
+        ]
+        for row, (label, variable) in enumerate(fields):
+            ttk.Label(top, text=label).grid(row=row, column=0, sticky="w", pady=6)
+            show = "*" if "Password" in label else ""
+            ttk.Entry(top, textvariable=variable, width=34, show=show).grid(
+                row=row, column=1, sticky="ew", padx=(10, 0), pady=6
+            )
+        button_frame = tk.Frame(top, bg=APP_BG)
+        button_frame.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        self.instructor_button = ttk.Button(button_frame, text="Create Instructor", command=self.save_instructor)
+        self.instructor_button.pack(side="left", fill="x", expand=True)
+        ttk.Button(button_frame, text="Refresh Instructors", command=self.refresh_instructors).pack(
+            side="left", fill="x", expand=True, padx=(8, 0)
+        )
+        top.columnconfigure(1, weight=1)
+
+        table_panel = ttk.LabelFrame(
+            content_frame,
+            text="Instructor Directory",
+            style="Panel.TLabelframe",
+            padding=16,
+        )
+        table_panel.pack(fill="both", expand=True, pady=(16, 0))
+        
+        # Search frame
+        search_frame = ttk.Frame(table_panel)
+        search_frame.pack(fill="x", pady=(0, 10))
+        ttk.Label(search_frame, text="Search:").pack(side="left")
+        search_entry = ttk.Entry(search_frame, textvariable=self.instructor_search_var, width=30)
+        search_entry.pack(side="left", padx=(5, 0))
+        search_entry.bind('<KeyRelease>', lambda e: self._filter_instructors())
+        ttk.Button(search_frame, text="Clear", command=self._clear_instructor_search).pack(side="left", padx=(5, 0))
+        
+        columns = ("full_name", "email", "department")
+        tree_frame = ttk.Frame(table_panel)
+        tree_frame.pack(fill="both", expand=True)
+        self.instructor_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=10)
+        tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.instructor_tree.yview)
+        self.instructor_tree.configure(yscrollcommand=tree_scrollbar.set)
+        for heading, title, width in [
+            ("full_name", "Instructor", 220),
+            ("email", "Email", 240),
+            ("department", "Department", 180),
+        ]:
+            self.instructor_tree.heading(heading, text=title)
+            self.instructor_tree.column(heading, width=width)
+        self.instructor_tree.pack(side="left", fill="both", expand=True)
+        tree_scrollbar.pack(side="right", fill="y")
+
+        self._bind_selectable_tree(self.instructor_tree)
+        self.instructor_tree.bind("<Double-1>", lambda _event: self.edit_instructor())
+        
+        # Bind column sorting
+        for col in columns:
+            self.instructor_tree.heading(col, command=lambda c=col: self._sort_treeview(self.instructor_tree, c, False))
+
+        action_frame = ttk.Frame(table_panel)
+        action_frame.pack(fill="x", pady=(10, 0))
+        ttk.Button(action_frame, text="Edit Selected", command=self.edit_instructor).pack(side="left", padx=(0, 8))
+        ttk.Button(action_frame, text="Delete Selected", command=self.delete_instructor).pack(side="left")
+
+    def _build_courses_tab(self) -> None:
+        scrollable = ScrollableFrame(self.admin_courses_tab)
+        scrollable.pack(fill="both", expand=True)
+        content_frame = scrollable.scrollable_frame
+
+        forms = tk.Frame(content_frame, bg=APP_BG)
+        forms.pack(fill="x")
+
+        course_panel = ttk.LabelFrame(
+            forms,
+            text="Create Course",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        course_panel.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        ttk.Label(course_panel, text="Course Code").grid(row=0, column=0, sticky="w", pady=6)
+        ttk.Entry(course_panel, textvariable=self.course_code_var, width=28).grid(
+            row=0, column=1, sticky="ew", padx=(10, 0), pady=6
+        )
+        ttk.Label(course_panel, text="Course Name").grid(row=1, column=0, sticky="w", pady=6)
+        ttk.Entry(course_panel, textvariable=self.course_name_var, width=28).grid(
+            row=1, column=1, sticky="ew", padx=(10, 0), pady=6
+        )
+        ttk.Label(course_panel, text="Instructor").grid(row=2, column=0, sticky="w", pady=6)
+        self.course_instructor_combo = ttk.Combobox(
+            course_panel,
+            textvariable=self.course_instructor_var,
+            state="readonly",
+            width=28,
+        )
+        self.course_instructor_combo.grid(row=2, column=1, sticky="ew", padx=(10, 0), pady=6)
+        ttk.Label(course_panel, text="Description").grid(row=3, column=0, sticky="w", pady=6)
+        ttk.Entry(course_panel, textvariable=self.course_description_var, width=28).grid(
+            row=3, column=1, sticky="ew", padx=(10, 0), pady=6
+        )
+        self.course_button = ttk.Button(course_panel, text="Create Course", command=self.save_course)
+        self.course_button.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        course_panel.columnconfigure(1, weight=1)
+
+        enrollment_panel = ttk.LabelFrame(
+            forms,
+            text="Enroll Student Into Course",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        enrollment_panel.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        ttk.Label(enrollment_panel, text="Student").grid(row=0, column=0, sticky="w", pady=6)
+        self.enrollment_student_combo = ttk.Combobox(
+            enrollment_panel,
+            textvariable=self.enrollment_student_var,
+            state="readonly",
+            width=28,
+        )
+        self.enrollment_student_combo.grid(row=0, column=1, sticky="ew", padx=(10, 0), pady=6)
+        ttk.Label(enrollment_panel, text="Course").grid(row=1, column=0, sticky="w", pady=6)
+        self.enrollment_course_combo = ttk.Combobox(
+            enrollment_panel,
+            textvariable=self.enrollment_course_var,
+            state="readonly",
+            width=28,
+        )
+        self.enrollment_course_combo.grid(row=1, column=1, sticky="ew", padx=(10, 0), pady=6)
+        self.enrollment_button = ttk.Button(enrollment_panel, text="Enroll Student", command=self.save_enrollment)
+        self.enrollment_button.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        enrollment_panel.columnconfigure(1, weight=1)
+
+        grids = tk.Frame(content_frame, bg=APP_BG)
+        grids.pack(fill="both", expand=True, pady=(16, 0))
+
+        course_table_panel = ttk.LabelFrame(
+            grids,
+            text="Courses",
+            style="Panel.TLabelframe",
+            padding=16,
+        )
+        course_table_panel.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        
+        # Search frame
+        search_frame = ttk.Frame(course_table_panel)
+        search_frame.pack(fill="x", pady=(0, 10))
+        ttk.Label(search_frame, text="Search:").pack(side="left")
+        search_entry = ttk.Entry(search_frame, textvariable=self.course_search_var, width=30)
+        search_entry.pack(side="left", padx=(5, 0))
+        search_entry.bind('<KeyRelease>', lambda e: self._filter_courses())
+        ttk.Button(search_frame, text="Clear", command=self._clear_course_search).pack(side="left", padx=(5, 0))
+        
+        course_columns = ("course_code", "course_name", "instructor_name")
+        tree_frame = ttk.Frame(course_table_panel)
+        tree_frame.pack(fill="both", expand=True)
+        self.course_tree = ttk.Treeview(tree_frame, columns=course_columns, show="headings", height=10, selectmode="browse")
+        tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.course_tree.yview)
+        self.course_tree.configure(yscrollcommand=tree_scrollbar.set)
+        for heading, title, width in [
+            ("course_code", "Code", 100),
+            ("course_name", "Course", 220),
+            ("instructor_name", "Instructor", 190),
+        ]:
+            self.course_tree.heading(heading, text=title)
+            self.course_tree.column(heading, width=width)
+        self.course_tree.pack(side="left", fill="both", expand=True)
+        tree_scrollbar.pack(side="right", fill="y")
+
+        self._bind_selectable_tree(self.course_tree)
+        self.course_tree.bind("<Double-1>", lambda _event: self.edit_course())
+        
+        # Bind column sorting
+        for col in course_columns:
+            self.course_tree.heading(col, command=lambda c=col: self._sort_treeview(self.course_tree, c, False))
+
+        action_frame = ttk.Frame(course_table_panel)
+        action_frame.pack(fill="x", pady=(10, 0))
+        ttk.Button(action_frame, text="Edit Selected", command=self.edit_course).pack(side="left", padx=(0, 8))
+        ttk.Button(action_frame, text="Delete Selected", command=self.delete_course).pack(side="left")
+
+        enrollment_table_panel = ttk.LabelFrame(
+            grids,
+            text="Enrollments",
+            style="Panel.TLabelframe",
+            padding=16,
+        )
+        enrollment_table_panel.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        
+        # Search frame
+        search_frame = ttk.Frame(enrollment_table_panel)
+        search_frame.pack(fill="x", pady=(0, 10))
+        ttk.Label(search_frame, text="Search:").pack(side="left")
+        search_entry = ttk.Entry(search_frame, textvariable=self.enrollment_search_var, width=30)
+        search_entry.pack(side="left", padx=(5, 0))
+        search_entry.bind('<KeyRelease>', lambda e: self._filter_enrollments())
+        ttk.Button(search_frame, text="Clear", command=self._clear_enrollment_search).pack(side="left", padx=(5, 0))
+        
+        enrollment_columns = ("student_code", "full_name", "course_code", "course_name")
+        tree_frame2 = ttk.Frame(enrollment_table_panel)
+        tree_frame2.pack(fill="both", expand=True)
+        self.enrollment_tree = ttk.Treeview(
+            tree_frame2,
+            columns=enrollment_columns,
+            show="headings",
+            height=10,
+            selectmode="browse",
+        )
+        tree_scrollbar2 = ttk.Scrollbar(tree_frame2, orient="vertical", command=self.enrollment_tree.yview)
+        self.enrollment_tree.configure(yscrollcommand=tree_scrollbar2.set)
+        for heading, title, width in [
+            ("student_code", "Student ID", 110),
+            ("full_name", "Student", 200),
+            ("course_code", "Course Code", 110),
+            ("course_name", "Course", 200),
+        ]:
+            self.enrollment_tree.heading(heading, text=title)
+            self.enrollment_tree.column(heading, width=width)
+        self.enrollment_tree.pack(side="left", fill="both", expand=True)
+        tree_scrollbar2.pack(side="right", fill="y")
+
+        self._bind_selectable_tree(self.enrollment_tree)
+        
+        # Bind column sorting
+        for col in enrollment_columns:
+            self.enrollment_tree.heading(col, command=lambda c=col: self._sort_treeview(self.enrollment_tree, c, False))
+
+        action_frame = ttk.Frame(enrollment_table_panel)
+        action_frame.pack(fill="x", pady=(10, 0))
+        ttk.Button(action_frame, text="Delete Selected", command=self.delete_enrollment).pack(side="left")
+
+    def _build_admin_reports_tab(self) -> None:
+        scrollable = ScrollableFrame(self.admin_reports_tab)
+        scrollable.pack(fill="both", expand=True)
+        content_frame = scrollable.scrollable_frame
+
+        controls = ttk.LabelFrame(
+            content_frame,
+            text="Attendance Filters",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        controls.pack(fill="x")
+        ttk.Label(controls, text="Date").grid(row=0, column=0, sticky="w", pady=6)
+        ttk.Entry(controls, textvariable=self.admin_report_date_var, width=16).grid(
+            row=0, column=1, sticky="w", padx=(10, 14), pady=6
+        )
+        ttk.Label(controls, text="Course").grid(row=0, column=2, sticky="w", pady=6)
+        self.admin_report_course_combo = ttk.Combobox(
+            controls,
+            textvariable=self.admin_report_course_var,
+            state="readonly",
+            width=28,
+        )
+        self.admin_report_course_combo.grid(row=0, column=3, sticky="ew", padx=(10, 14), pady=6)
+        ttk.Label(controls, text="Instructor").grid(row=0, column=4, sticky="w", pady=6)
+        self.admin_report_instructor_combo = ttk.Combobox(
+            controls,
+            textvariable=self.admin_report_instructor_var,
+            state="readonly",
+            width=28,
+        )
+        self.admin_report_instructor_combo.grid(row=0, column=5, sticky="ew", padx=(10, 0), pady=6)
+        ttk.Button(controls, text="Refresh", command=self.refresh_admin_reports).grid(
+            row=1, column=3, sticky="ew", pady=(10, 0)
+        )
+        ttk.Button(controls, text="Export CSV", command=self.export_admin_report).grid(
+            row=1, column=4, sticky="ew", padx=(10, 10), pady=(10, 0)
+        )
+        ttk.Button(controls, text="Email Report", command=self.email_admin_report).grid(
+            row=1, column=5, sticky="ew", pady=(10, 0)
+        )
+        controls.columnconfigure(3, weight=1)
+        controls.columnconfigure(5, weight=1)
+
+        self._build_card_row(
+            content_frame,
+            [
+                ("Students in Scope", self.admin_report_scope_var),
+                ("Present Records", self.admin_report_present_var),
+                ("Absent Students", self.admin_report_absent_var),
+            ],
+        )
+
+        content = tk.Frame(content_frame, bg=APP_BG)
+        content.pack(fill="both", expand=True)
+        records_panel = ttk.LabelFrame(
+            content,
+            text="Attendance Records",
+            style="Panel.TLabelframe",
+            padding=16,
+        )
+        records_panel.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        columns = (
+            "student_code",
+            "full_name",
+            "course_code",
+            "course_name",
+            "instructor_name",
+            "check_in_time",
+            "status",
+        )
+        tree_frame = ttk.Frame(records_panel)
+        tree_frame.pack(fill="both", expand=True)
+        self.admin_report_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=10)
+        tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.admin_report_tree.yview)
+        self.admin_report_tree.configure(yscrollcommand=tree_scrollbar.set)
+        for heading, title, width in [
+            ("student_code", "Student ID", 100),
+            ("full_name", "Student", 170),
+            ("course_code", "Course Code", 100),
+            ("course_name", "Course", 180),
+            ("instructor_name", "Instructor", 170),
+            ("check_in_time", "Time", 90),
+            ("status", "Status", 90),
+        ]:
+            self.admin_report_tree.heading(heading, text=title)
+            self.admin_report_tree.column(heading, width=width)
+        self.admin_report_tree.pack(side="left", fill="both", expand=True)
+        tree_scrollbar.pack(side="right", fill="y")
+
+        absent_panel = ttk.LabelFrame(
+            content,
+            text="Absent Students",
+            style="Panel.TLabelframe",
+            padding=16,
+        )
+        absent_panel.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        self.admin_absent_list = tk.Listbox(
+            absent_panel,
+            width=34,
+            bg=SURFACE_BG,
+            fg=TEXT_PRIMARY,
+            relief="flat",
+            font=("Segoe UI", 10),
+        )
+        self.admin_absent_list.pack(fill="both", expand=True)
+
+    def _build_admin_settings_tab(self) -> None:
+        scrollable = ScrollableFrame(self.admin_settings_tab)
+        scrollable.pack(fill="both", expand=True)
+        content_frame = scrollable.scrollable_frame
+
+        email_panel = ttk.LabelFrame(
+            content_frame,
+            text="Email & Notification Settings",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        email_panel.pack(fill="x")
+        fields = [
+            ("SMTP Host", self.smtp_host_var, ""),
+            ("SMTP Port", self.smtp_port_var, ""),
+            ("SMTP Username", self.smtp_username_var, ""),
+            ("SMTP Password", self.smtp_password_var, "*"),
+            ("Sender Email", self.email_sender_var, ""),
+            ("Recipients", self.email_recipients_var, ""),
+        ]
+        for row, (label, variable, mask) in enumerate(fields):
+            ttk.Label(email_panel, text=label).grid(row=row, column=0, sticky="w", pady=6)
+            ttk.Entry(email_panel, textvariable=variable, show=mask, width=42).grid(
+                row=row, column=1, sticky="ew", padx=(10, 0), pady=6
+            )
+        ttk.Checkbutton(
+            email_panel,
+            text="Auto-email daily reports after instructor attendance sessions",
+            variable=self.auto_email_var,
+        ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        email_panel.columnconfigure(1, weight=1)
+
+        lower = tk.Frame(content_frame, bg=APP_BG)
+        lower.pack(fill="both", expand=True, pady=(16, 0))
+
+        controls_panel = ttk.LabelFrame(
+            lower,
+            text="Platform Controls",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        controls_panel.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        ttk.Label(controls_panel, text="Default Camera").grid(row=0, column=0, sticky="w", pady=6)
+        self.default_camera_combo = ttk.Combobox(
+            controls_panel,
+            textvariable=self.default_camera_var,
+            state="readonly",
+            width=28,
+        )
+        self.default_camera_combo.grid(row=0, column=1, sticky="ew", padx=(10, 0), pady=6)
+        ttk.Button(controls_panel, text="Refresh Cameras", command=self.refresh_cameras).grid(
+            row=1, column=1, sticky="ew", pady=6
+        )
+        ttk.Checkbutton(
+            controls_panel,
+            text="Enable experimental mask-check overlay by default",
+            variable=self.mask_detection_var,
+        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        ttk.Label(controls_panel, text="Face Recognition Tolerance (0.0-1.0)").grid(row=3, column=0, sticky="w", pady=(10, 0))
+        ttk.Entry(
+            controls_panel,
+            textvariable=self.face_tolerance_var,
+            width=10,
+        ).grid(row=3, column=1, sticky="w", padx=(10, 0), pady=(10, 0))
+        ttk.Button(controls_panel, text="Save Settings", command=self.save_settings).grid(
+            row=4, column=0, columnspan=2, sticky="ew", pady=(14, 0)
+        )
+        controls_panel.columnconfigure(1, weight=1)
+
+        password_panel = ttk.LabelFrame(
+            lower,
+            text="Administrator Password",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        password_panel.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        ttk.Label(password_panel, text="Current Password").grid(row=0, column=0, sticky="w", pady=6)
+        ttk.Entry(password_panel, textvariable=self.admin_current_password_var, show="*", width=30).grid(
+            row=0, column=1, sticky="ew", padx=(10, 0), pady=6
+        )
+        ttk.Label(password_panel, text="New Password").grid(row=1, column=0, sticky="w", pady=6)
+        ttk.Entry(password_panel, textvariable=self.admin_new_password_var, show="*", width=30).grid(
+            row=1, column=1, sticky="ew", padx=(10, 0), pady=6
+        )
+        ttk.Button(password_panel, text="Update Admin Password", command=self.change_admin_password).grid(
+            row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0)
+        )
+        password_panel.columnconfigure(1, weight=1)
+
+    def _build_instructor_overview_tab(self) -> None:
+        scrollable = ScrollableFrame(self.instructor_overview_tab)
+        scrollable.pack(fill="both", expand=True)
+        content_frame = scrollable.scrollable_frame
+
+        self._build_card_row(
+            content_frame,
+            [
+                ("My Students", self.instructor_dashboard_students_var),
+                ("My Courses", self.instructor_dashboard_courses_var),
+                ("Enrollments", self.instructor_dashboard_enrollments_var),
+                ("Today's Marks", self.instructor_dashboard_today_var),
+            ],
+        )
+        panel = ttk.LabelFrame(
+            content_frame,
+            text="My Courses",
+            style="Panel.TLabelframe",
+            padding=16,
+        )
+        panel.pack(fill="both", expand=True)
+        columns = ("course_code", "course_name", "instructor_name")
+        tree_frame = ttk.Frame(panel)
+        tree_frame.pack(fill="both", expand=True)
+        self.instructor_course_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=10)
+        tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.instructor_course_tree.yview)
+        self.instructor_course_tree.configure(yscrollcommand=tree_scrollbar.set)
+        for heading, title, width in [
+            ("course_code", "Code", 110),
+            ("course_name", "Course", 260),
+            ("instructor_name", "Instructor", 220),
+        ]:
+            self.instructor_course_tree.heading(heading, text=title)
+            self.instructor_course_tree.column(heading, width=width)
+        self.instructor_course_tree.pack(side="left", fill="both", expand=True)
+        tree_scrollbar.pack(side="right", fill="y")
+
+    def _build_instructor_attendance_tab(self) -> None:
+        scrollable = ScrollableFrame(self.instructor_attendance_tab)
+        scrollable.pack(fill="both", expand=True)
+        content_frame = scrollable.scrollable_frame
+
+        controls = ttk.LabelFrame(
+            content_frame,
+            text="Course Attendance Session",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        controls.pack(fill="x")
+        ttk.Label(controls, text="Course").grid(row=0, column=0, sticky="w", pady=6)
+        self.instructor_attendance_course_combo = ttk.Combobox(
+            controls,
+            textvariable=self.instructor_attendance_course_var,
+            state="readonly",
+            width=32,
+        )
+        self.instructor_attendance_course_combo.grid(row=0, column=1, sticky="ew", padx=(10, 14), pady=6)
+        self.instructor_attendance_course_combo.bind("<<ComboboxSelected>>", lambda _event: self.refresh_instructor_roster())
+        ttk.Label(controls, text="Camera").grid(row=0, column=2, sticky="w", pady=6)
+        self.instructor_camera_combo = ttk.Combobox(
+            controls,
+            textvariable=self.instructor_attendance_camera_var,
+            state="readonly",
+            width=24,
+        )
+        self.instructor_camera_combo.grid(row=0, column=3, sticky="ew", padx=(10, 0), pady=6)
+        ttk.Button(controls, text="Refresh Cameras", command=self.refresh_cameras).grid(
+            row=1, column=3, sticky="ew", pady=6
+        )
+        ttk.Checkbutton(
+            controls,
+            text="Enable experimental mask-check overlay",
+            variable=self.mask_detection_var,
+        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=6)
+        button_row = tk.Frame(controls, bg=APP_BG)
+        button_row.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(14, 0))
+        ttk.Button(button_row, text="Start Attendance Session", command=self.start_instructor_attendance).pack(
+            side="left", fill="x", expand=True
+        )
+        ttk.Button(button_row, text="Refresh Instructor View", command=self.refresh_all_views).pack(
+            side="left", fill="x", expand=True, padx=(8, 0)
+        )
+        controls.columnconfigure(1, weight=1)
+        controls.columnconfigure(3, weight=1)
+
+        content = tk.Frame(content_frame, bg=APP_BG)
+        content.pack(fill="both", expand=True, pady=(16, 0))
+
+        roster_panel = ttk.LabelFrame(
+            content,
+            text="Course Roster",
+            style="Panel.TLabelframe",
+            padding=16,
+        )
+        roster_panel.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        roster_columns = ("student_code", "full_name", "department")
+        tree_frame = ttk.Frame(roster_panel)
+        tree_frame.pack(fill="both", expand=True)
+        self.instructor_roster_tree = ttk.Treeview(tree_frame, columns=roster_columns, show="headings", height=10)
+        tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.instructor_roster_tree.yview)
+        self.instructor_roster_tree.configure(yscrollcommand=tree_scrollbar.set)
+        for heading, title, width in [
+            ("student_code", "Student ID", 100),
+            ("full_name", "Student", 220),
+            ("department", "Department", 180),
+        ]:
+            self.instructor_roster_tree.heading(heading, text=title)
+            self.instructor_roster_tree.column(heading, width=width)
+        self.instructor_roster_tree.pack(side="left", fill="both", expand=True)
+        tree_scrollbar.pack(side="right", fill="y")
+
+        summary_panel = ttk.LabelFrame(
+            content,
+            text="Session Summary",
+            style="Panel.TLabelframe",
+            padding=16,
+        )
+        summary_panel.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        self.instructor_summary_text = tk.Text(
+            summary_panel,
+            wrap="word",
+            bg=SURFACE_BG,
+            fg=TEXT_PRIMARY,
+            relief="flat",
+            font=("Segoe UI", 10),
+        )
+        self.instructor_summary_text.pack(fill="both", expand=True)
+        self.instructor_summary_text.insert("1.0", "Select a course and start an attendance session.\n")
+        self.instructor_summary_text.configure(state="disabled")
+
+    def _build_instructor_reports_tab(self) -> None:
+        scrollable = ScrollableFrame(self.instructor_reports_tab)
+        scrollable.pack(fill="both", expand=True)
+        content_frame = scrollable.scrollable_frame
+
+        controls = ttk.LabelFrame(
+            content_frame,
+            text="Course Reports",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        controls.pack(fill="x")
+        ttk.Label(controls, text="Date").grid(row=0, column=0, sticky="w", pady=6)
+        ttk.Entry(controls, textvariable=self.instructor_report_date_var, width=16).grid(
+            row=0, column=1, sticky="w", padx=(10, 14), pady=6
+        )
+        ttk.Label(controls, text="Course").grid(row=0, column=2, sticky="w", pady=6)
+        self.instructor_report_course_combo = ttk.Combobox(
+            controls,
+            textvariable=self.instructor_report_course_var,
+            state="readonly",
+            width=32,
+        )
+        self.instructor_report_course_combo.grid(row=0, column=3, sticky="ew", padx=(10, 0), pady=6)
+        ttk.Button(controls, text="Refresh", command=self.refresh_instructor_reports).grid(
+            row=1, column=1, sticky="ew", pady=(10, 0)
+        )
+        ttk.Button(controls, text="Export CSV", command=self.export_instructor_report).grid(
+            row=1, column=2, sticky="ew", padx=(10, 10), pady=(10, 0)
+        )
+        ttk.Button(controls, text="Email Report", command=self.email_instructor_report).grid(
+            row=1, column=3, sticky="ew", pady=(10, 0)
+        )
+        controls.columnconfigure(3, weight=1)
+
+        self._build_card_row(
+            content_frame,
+            [
+                ("Students in Scope", self.instructor_report_scope_var),
+                ("Present Records", self.instructor_report_present_var),
+                ("Absent Students", self.instructor_report_absent_var),
+            ],
+        )
+
+        content = tk.Frame(content_frame, bg=APP_BG)
+        content.pack(fill="both", expand=True)
+        records_panel = ttk.LabelFrame(
+            content,
+            text="Attendance Records",
+            style="Panel.TLabelframe",
+            padding=16,
+        )
+        records_panel.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        columns = ("student_code", "full_name", "course_code", "course_name", "check_in_time", "status")
+        tree_frame = ttk.Frame(records_panel)
+        tree_frame.pack(fill="both", expand=True)
+        self.instructor_report_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=10)
+        tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.instructor_report_tree.yview)
+        self.instructor_report_tree.configure(yscrollcommand=tree_scrollbar.set)
+        for heading, title, width in [
+            ("student_code", "Student ID", 100),
+            ("full_name", "Student", 170),
+            ("course_code", "Course Code", 100),
+            ("course_name", "Course", 170),
+            ("check_in_time", "Time", 90),
+            ("status", "Status", 90),
+        ]:
+            self.instructor_report_tree.heading(heading, text=title)
+            self.instructor_report_tree.column(heading, width=width)
+        self.instructor_report_tree.pack(side="left", fill="both", expand=True)
+        tree_scrollbar.pack(side="right", fill="y")
+
+        absent_panel = ttk.LabelFrame(
+            content,
+            text="Absent Students",
+            style="Panel.TLabelframe",
+            padding=16,
+        )
+        absent_panel.pack(side="left", fill="both", padx=(8, 0))
+        self.instructor_absent_list = tk.Listbox(
+            absent_panel,
+            width=34,
+            bg=SURFACE_BG,
+            fg=TEXT_PRIMARY,
+            relief="flat",
+            font=("Segoe UI", 10),
+        )
+        self.instructor_absent_list.pack(fill="both", expand=True)
+
+    def _build_instructor_profile_tab(self) -> None:
+        scrollable = ScrollableFrame(self.instructor_profile_tab)
+        scrollable.pack(fill="both", expand=True)
+        content_frame = scrollable.scrollable_frame
+
+        profile_panel = ttk.LabelFrame(
+            content_frame,
+            text="Instructor Profile",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        profile_panel.pack(fill="x")
+        name = self.current_instructor.full_name if self.current_instructor else self.session.display_name
+        email = self.current_instructor.email if self.current_instructor else self.session.email
+        department = self.current_instructor.department if self.current_instructor else ""
+        tk.Label(profile_panel, text=f"Name: {name}", bg=SURFACE_BG, fg=TEXT_PRIMARY, font=("Segoe UI", 12, "bold")).pack(anchor="w", pady=6)
+        tk.Label(profile_panel, text=f"Email: {email}", bg=SURFACE_BG, fg=TEXT_MUTED, font=("Segoe UI", 11)).pack(anchor="w", pady=4)
+        tk.Label(profile_panel, text=f"Department: {department}", bg=SURFACE_BG, fg=TEXT_MUTED, font=("Segoe UI", 11)).pack(anchor="w", pady=4)
+
+        password_panel = ttk.LabelFrame(
+            content_frame,
+            text="Change Password",
+            style="Panel.TLabelframe",
+            padding=18,
+        )
+        password_panel.pack(fill="x", pady=(16, 0))
+        ttk.Label(password_panel, text="Current Password").grid(row=0, column=0, sticky="w", pady=6)
+        ttk.Entry(password_panel, textvariable=self.instructor_current_password_var, show="*", width=30).grid(
+            row=0, column=1, sticky="ew", padx=(10, 0), pady=6
+        )
+        ttk.Label(password_panel, text="New Password").grid(row=1, column=0, sticky="w", pady=6)
+        ttk.Entry(password_panel, textvariable=self.instructor_new_password_var, show="*", width=30).grid(
+            row=1, column=1, sticky="ew", padx=(10, 0), pady=6
+        )
+        ttk.Button(password_panel, text="Update Password", command=self.change_instructor_password).grid(
+            row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0)
+        )
+        password_panel.columnconfigure(1, weight=1)
+
+    def refresh_admin_dashboard(self) -> None:
+        stats = self.service.get_dashboard_stats()
+        self.dashboard_students_var.set(str(stats.total_students))
+        self.dashboard_instructors_var.set(str(stats.total_instructors))
+        self.dashboard_courses_var.set(str(stats.total_courses))
+        self.dashboard_enrollments_var.set(str(stats.total_enrollments))
+        self.dashboard_today_var.set(str(stats.total_attendance_today))
+
+        self.admin_overview_text.configure(state="normal")
+        self.admin_overview_text.delete("1.0", "end")
+        self.admin_overview_text.insert(
+            "1.0",
+            "\n".join(
+                [
+                    "Platform Summary",
+                    "",
+                    f"Students registered: {stats.total_students}",
+                    f"Instructors active: {stats.total_instructors}",
+                    f"Courses configured: {stats.total_courses}",
+                    f"Enrollments recorded: {stats.total_enrollments}",
+                    f"Attendance marks today: {stats.total_attendance_today}",
+                    "",
+                    "Recommended workflow:",
+                    "1. Create instructors",
+                    "2. Create courses and assign each course to an instructor",
+                    "3. Register students and capture face data",
+                    "4. Enroll students into the right courses",
+                    "5. Let instructors run course-specific attendance",
+                ],
+            ),
+        )
+        self.admin_overview_text.configure(state="disabled")
+
+    def refresh_students(self) -> None:
+        students = self.service.list_students()
+        self.student_lookup = {
+            f"{student.student_code} - {student.full_name}": student.student_code
+            for student in students
+        }
+        self._populate_students(students)
+        self._refresh_enrollment_student_combo()
+
+    def _populate_students(self, students: list) -> None:
+        search_term = self.student_search_var.get().lower()
+        for item in self.student_tree.get_children():
+            self.student_tree.delete(item)
+        for student in students:
+            if search_term and search_term not in student.student_code.lower() and \
+               search_term not in student.full_name.lower() and \
+               search_term not in student.department.lower() and \
+               search_term not in (student.email or "").lower():
+                continue
+            self.student_tree.insert(
+                "",
+                "end",
+                iid=str(student.id),
+                values=(student.student_code, student.full_name, student.department, student.email or "-"),
+            )
+
+    def _filter_students(self) -> None:
+        students = self.service.list_students()
+        self._populate_students(students)
+
+    def _clear_student_search(self) -> None:
+        self.student_search_var.set("")
+        self._filter_students()
+
+    def _refresh_enrollment_student_combo(self) -> None:
+        if hasattr(self, "enrollment_student_combo"):
+            labels = list(self.student_lookup.keys())
+            self.enrollment_student_combo["values"] = labels
+            if not labels:
+                self.enrollment_student_var.set("")
+            elif self.enrollment_student_var.get() not in labels:
+                self.enrollment_student_var.set(labels[0])
+
+    def refresh_instructors(self) -> None:
+        instructors = self.service.list_instructors()
+        self.instructor_lookup = {
+            f"{instructor.full_name} ({instructor.email})": instructor.id
+            for instructor in instructors
+        }
+        self._populate_instructors(instructors)
+
+    def _populate_instructors(self, instructors: list) -> None:
+        search_term = self.instructor_search_var.get().lower()
+        for item in self.instructor_tree.get_children():
+            self.instructor_tree.delete(item)
+        for instructor in instructors:
+            if search_term and search_term not in instructor.full_name.lower() and \
+               search_term not in instructor.email.lower() and \
+               search_term not in instructor.department.lower():
+                continue
+            self.instructor_tree.insert(
+                "",
+                "end",
+                iid=str(instructor.id),
+                values=(instructor.full_name, instructor.email, instructor.department),
+            )
+
+        labels = list(self.instructor_lookup.keys())
+        if hasattr(self, "course_instructor_combo"):
+            self.course_instructor_combo["values"] = labels
+            if labels and self.course_instructor_var.get() not in labels:
+                self.course_instructor_var.set(labels[0])
+
+        report_labels = ["All Instructors", *labels]
+        if hasattr(self, "admin_report_instructor_combo"):
+            self.admin_report_instructor_combo["values"] = report_labels
+            if self.admin_report_instructor_var.get() not in report_labels:
+                self.admin_report_instructor_var.set("All Instructors")
+
+    def _filter_instructors(self) -> None:
+        instructors = self.service.list_instructors()
+        self._populate_instructors(instructors)
+
+    def _clear_instructor_search(self) -> None:
+        self.instructor_search_var.set("")
+        self._filter_instructors()
+
+    def refresh_courses(self) -> None:
+        courses = self.service.list_courses()
+        self.course_lookup = {
+            f"{course.course_code} - {course.course_name}": course.id for course in courses
+        }
+        self._populate_courses(courses)
+
+    def _populate_courses(self, courses: list) -> None:
+        search_term = self.course_search_var.get().lower()
+        for item in self.course_tree.get_children():
+            self.course_tree.delete(item)
+        for course in courses:
+            if search_term and search_term not in course.course_code.lower() and \
+               search_term not in course.course_name.lower() and \
+               search_term not in course.instructor_name.lower():
+                continue
+            self.course_tree.insert(
+                "",
+                "end",
+                iid=str(course.id),
+                values=(course.course_code, course.course_name, course.instructor_name),
+            )
+
+        course_labels = list(self.course_lookup.keys())
+        if hasattr(self, "enrollment_course_combo"):
+            self.enrollment_course_combo["values"] = course_labels
+            if course_labels and self.enrollment_course_var.get() not in course_labels:
+                self.enrollment_course_var.set(course_labels[0])
+
+        admin_report_labels = ["All Courses", *course_labels]
+        if hasattr(self, "admin_report_course_combo"):
+            self.admin_report_course_combo["values"] = admin_report_labels
+            if self.admin_report_course_var.get() not in admin_report_labels:
+                self.admin_report_course_var.set("All Courses")
+
+    def _filter_courses(self) -> None:
+        courses = self.service.list_courses()
+        self._populate_courses(courses)
+
+    def _clear_course_search(self) -> None:
+        self.course_search_var.set("")
+        self._filter_courses()
+
+    def refresh_enrollments(self) -> None:
+        enrollments = self.service.list_enrollments()
+        self._populate_enrollments(enrollments)
+
+    def _populate_enrollments(self, enrollments: list) -> None:
+        search_term = self.enrollment_search_var.get().lower()
+        for item in self.enrollment_tree.get_children():
+            self.enrollment_tree.delete(item)
+        for enrollment in enrollments:
+            if search_term and search_term not in enrollment.student_code.lower() and \
+               search_term not in enrollment.full_name.lower() and \
+               search_term not in enrollment.course_code.lower() and \
+               search_term not in enrollment.course_name.lower():
+                continue
+            self.enrollment_tree.insert(
+                "",
+                "end",
+                iid=str(enrollment.id),
+                values=(
+                    enrollment.student_code,
+                    enrollment.full_name,
+                    enrollment.course_code,
+                    enrollment.course_name,
+                ),
+            )
+
+    def _filter_enrollments(self) -> None:
+        enrollments = self.service.list_enrollments()
+        self._populate_enrollments(enrollments)
+
+    def _clear_enrollment_search(self) -> None:
+        self.enrollment_search_var.set("")
+        self._filter_enrollments()
+
+    def _populate_report_widgets(
+        self,
+        summary: DailySummary,
+        tree: ttk.Treeview,
+        absent_list: tk.Listbox,
+        scope_var: tk.StringVar,
+        present_var: tk.StringVar,
+        absent_var: tk.StringVar,
+    ) -> None:
+        for item in tree.get_children():
+            tree.delete(item)
+        absent_list.delete(0, "end")
+
+        for record in summary.records:
+            values = [record.student_code, record.full_name, record.course_code, record.course_name]
+            if "instructor_name" in tree["columns"]:
+                values.append(record.instructor_name)
+            values.extend([record.check_in_time, record.status])
+            tree.insert("", "end", values=tuple(values))
+
+        for student in summary.absentees:
+            absent_list.insert("end", f"{student.full_name} ({student.student_code})")
+
+        scope_var.set(str(summary.total_students))
+        present_var.set(str(summary.present_count))
+        absent_var.set(str(summary.absent_count))
+
+    def refresh_admin_reports(self) -> None:
+        try:
+            attendance_date = self._validate_date(self.admin_report_date_var.get())
+        except ValueError:
+            messagebox.showerror("Invalid Date", "Use the date format YYYY-MM-DD for reports.")
+            return
+
+        course_id = self._selected_lookup_id(self.course_lookup, self.admin_report_course_var.get())
+        instructor_id = self._selected_lookup_id(self.instructor_lookup, self.admin_report_instructor_var.get())
+        summary = self.service.get_daily_summary(attendance_date, course_id, instructor_id)
+        self._populate_report_widgets(
+            summary,
+            self.admin_report_tree,
+            self.admin_absent_list,
+            self.admin_report_scope_var,
+            self.admin_report_present_var,
+            self.admin_report_absent_var,
+        )
+        self.set_status(f"Loaded admin report for {attendance_date}.")
+
+    def refresh_instructor_dashboard(self) -> None:
+        if self.session is None or self.session.user_id is None:
+            return
+        stats = self.service.get_dashboard_stats(self.session.user_id)
+        self.instructor_dashboard_students_var.set(str(stats.total_students))
+        self.instructor_dashboard_courses_var.set(str(stats.total_courses))
+        self.instructor_dashboard_enrollments_var.set(str(stats.total_enrollments))
+        self.instructor_dashboard_today_var.set(str(stats.total_attendance_today))
+
+    def refresh_instructor_courses(self) -> None:
+        if self.session is None or self.session.user_id is None:
+            return
+        courses = self.service.list_courses(self.session.user_id)
+        self.my_course_lookup = {
+            f"{course.course_code} - {course.course_name}": course.id for course in courses
+        }
+
+        for item in self.instructor_course_tree.get_children():
+            self.instructor_course_tree.delete(item)
+        for course in courses:
+            self.instructor_course_tree.insert(
+                "",
+                "end",
+                values=(course.course_code, course.course_name, course.instructor_name),
+            )
+
+        labels = list(self.my_course_lookup.keys())
+        self.instructor_attendance_course_combo["values"] = labels
+        if labels and self.instructor_attendance_course_var.get() not in labels:
+            self.instructor_attendance_course_var.set(labels[0])
+
+        report_labels = ["All My Courses", *labels]
+        self.instructor_report_course_combo["values"] = report_labels
+        if self.instructor_report_course_var.get() not in report_labels:
+            self.instructor_report_course_var.set("All My Courses")
+
+    def refresh_instructor_roster(self) -> None:
+        course_id = self._selected_lookup_id(
+            self.my_course_lookup, self.instructor_attendance_course_var.get()
+        )
+        for item in self.instructor_roster_tree.get_children():
+            self.instructor_roster_tree.delete(item)
+        if course_id is None:
+            return
+        students = self.service.list_students_by_course(course_id)
+        for student in students:
+            self.instructor_roster_tree.insert(
+                "",
+                "end",
+                values=(student.student_code, student.full_name, student.department),
+            )
+
+    def refresh_instructor_reports(self) -> None:
+        if self.session is None or self.session.user_id is None:
+            return
+        try:
+            attendance_date = self._validate_date(self.instructor_report_date_var.get())
+        except ValueError:
+            messagebox.showerror("Invalid Date", "Use the date format YYYY-MM-DD for reports.")
+            return
+
+        course_id = self._selected_lookup_id(
+            self.my_course_lookup, self.instructor_report_course_var.get()
+        )
+        summary = self.service.get_daily_summary(attendance_date, course_id, self.session.user_id)
+        self._populate_report_widgets(
+            summary,
+            self.instructor_report_tree,
+            self.instructor_absent_list,
+            self.instructor_report_scope_var,
+            self.instructor_report_present_var,
+            self.instructor_report_absent_var,
+        )
+        self.set_status(f"Loaded instructor report for {attendance_date}.")
+
+    def save_student(self) -> None:
+        if self.editing_student_id is not None:
+            # Update mode
+            try:
+                student = self.service.update_student(
+                    self.editing_student_id,
+                    self.student_code_var.get(),
+                    self.student_name_var.get(),
+                    self.student_department_var.get(),
+                    self.student_email_var.get(),
+                )
+                self.refresh_students()
+                self.refresh_admin_dashboard()
+                self._clear_student_form()
+                messagebox.showinfo("Updated", f"{student.full_name} was updated successfully.")
+                self.set_status(f"Updated student {student.student_code}.")
+            except Exception as exc:
+                messagebox.showerror("Student Update Error", str(exc))
+                self.set_status("Student update did not complete.")
+        else:
+            # Create mode
+            self.set_status("Opening camera for student registration...")
+            try:
+                student = self.service.register_student(
+                    self.student_code_var.get(),
+                    self.student_name_var.get(),
+                    self.student_department_var.get(),
+                    self.student_email_var.get(),
+                    self._selected_lookup_id(self.camera_lookup, self.student_camera_var.get()),
+                )
+                self.refresh_students()
+                self.refresh_admin_dashboard()
+                self._clear_student_form()
+                messagebox.showinfo("Student Registered", f"{student.full_name} was registered successfully.")
+                self.set_status(f"Registered student {student.full_name}.")
+            except (ValueError, RuntimeError, DependencyUnavailableError) as exc:
+                messagebox.showerror("Student Registration Error", str(exc))
+                self.set_status("Student registration did not complete.")
+
+    def _clear_student_form(self) -> None:
+        self.student_code_var.set("")
+        self.student_name_var.set("")
+        self.student_department_var.set("")
+        self.student_email_var.set("")
+        self.editing_student_id = None
+        self.student_button.config(text="Capture Face & Register", command=self.save_student)
+
+    def edit_student(self) -> None:
+        selected = self._get_selected_tree_item(self.student_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select one student row first.")
+            return
+
+        student = self.service.get_student(int(selected))
+        if student is None:
+            messagebox.showerror("Error", "Student record not found.")
+            return
+
+        # Populate form fields
+        self.student_code_var.set(student.student_code)
+        self.student_name_var.set(student.full_name)
+        self.student_department_var.set(student.department)
+        self.student_email_var.set(student.email)
+        
+        # Change button to Update mode
+        self.student_button.config(text="Update Student", command=self.save_student)
+        self.editing_student_id = student.id
+        self.set_status(f"Editing student {student.full_name}.")
+
+    def delete_student(self) -> None:
+        selected = self._get_selected_tree_item(self.student_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select one student row first.")
+            return
+
+        if not messagebox.askyesno("Delete Student", "Delete the selected student and related data?"):
+            return
+
+        try:
+            self.service.delete_student(int(selected))
+            self.refresh_students()
+            self.refresh_enrollments()
+            self.refresh_admin_dashboard()
+            messagebox.showinfo("Deleted", "Student deleted successfully.")
+        except Exception as exc:
+            messagebox.showerror("Error", str(exc))
+
+    def _bind_selectable_tree(self, tree: ttk.Treeview) -> None:
+        tree.bind("<ButtonRelease-1>", lambda event, t=tree: self._on_tree_click_release(t, event))
+        tree.bind("<<TreeviewSelect>>", lambda _event, t=tree: self._sync_tree_focus_to_selection(t))
+
+    def _on_tree_click_release(self, tree: ttk.Treeview, event) -> None:
+        region = tree.identify_region(event.x, event.y)
+        if region not in {"cell", "tree"}:
+            return
+        item = tree.identify_row(event.y)
+        if item:
+            tree.selection_set(item)
+            tree.focus(item)
+
+    def _sync_tree_focus_to_selection(self, tree: ttk.Treeview) -> None:
+        selection = tree.selection()
+        if selection:
+            tree.focus(selection[0])
+
+    def _sort_treeview(self, tree: ttk.Treeview, col: str, reverse: bool) -> None:
+        """Sort treeview column."""
+        selected = self._get_selected_tree_item(tree)
+        rows = [(tree.set(item, col), item) for item in tree.get_children("")]
+        rows.sort(reverse=reverse)
+        for index, (_value, item) in enumerate(rows):
+            tree.move(item, "", index)
+        if selected and tree.exists(selected):
+            tree.selection_set(selected)
+            tree.focus(selected)
+            tree.see(selected)
+        tree.heading(col, command=lambda: self._sort_treeview(tree, col, not reverse))
+
+    def create_instructor(self) -> None:
+        try:
+            instructor = self.service.create_instructor(
+                self.instructor_name_var.get(),
+                self.instructor_email_var.get(),
+                self.instructor_department_var.get(),
+                self.instructor_password_var.get(),
+            )
+        except ValueError as exc:
+            messagebox.showerror("Instructor Error", str(exc))
+            return
+
+        self.instructor_name_var.set("")
+        self.instructor_email_var.set("")
+        self.instructor_department_var.set("")
+        self.instructor_password_var.set(DEFAULT_INSTRUCTOR_PASSWORD)
+        self.refresh_instructors()
+        self.refresh_admin_dashboard()
+        messagebox.showinfo(
+            "Instructor Created",
+            f"{instructor.full_name} was added.\nDefault instructor password: {DEFAULT_INSTRUCTOR_PASSWORD}",
+        )
+        self.set_status(f"Created instructor {instructor.full_name}.")
+
+    def save_instructor(self) -> None:
+        if self.editing_instructor_id is not None:
+            # Update mode
+            try:
+                instructor = self.service.update_instructor(
+                    self.editing_instructor_id,
+                    self.instructor_name_var.get(),
+                    self.instructor_email_var.get(),
+                    self.instructor_department_var.get(),
+                )
+                self.refresh_instructors()
+                self.refresh_admin_dashboard()
+                self._clear_instructor_form()
+                messagebox.showinfo("Updated", f"{instructor.full_name} was updated successfully.")
+                self.set_status(f"Updated instructor {instructor.full_name}.")
+            except Exception as exc:
+                messagebox.showerror("Instructor Update Error", str(exc))
+                self.set_status("Instructor update did not complete.")
+        else:
+            # Create mode
+            try:
+                instructor = self.service.create_instructor(
+                    self.instructor_name_var.get(),
+                    self.instructor_email_var.get(),
+                    self.instructor_department_var.get(),
+                    self.instructor_password_var.get(),
+                )
+                self.refresh_instructors()
+                self.refresh_admin_dashboard()
+                self._clear_instructor_form()
+                messagebox.showinfo(
+                    "Instructor Created",
+                    f"{instructor.full_name} was added.\nDefault instructor password: {DEFAULT_INSTRUCTOR_PASSWORD}",
+                )
+                self.set_status(f"Created instructor {instructor.full_name}.")
+            except ValueError as exc:
+                messagebox.showerror("Instructor Error", str(exc))
+                self.set_status("Instructor creation did not complete.")
+
+    def _clear_instructor_form(self) -> None:
+        self.instructor_name_var.set("")
+        self.instructor_email_var.set("")
+        self.instructor_department_var.set("")
+        self.instructor_password_var.set(DEFAULT_INSTRUCTOR_PASSWORD)
+        self.editing_instructor_id = None
+        self.instructor_button.config(text="Create Instructor", command=self.save_instructor)
+
+    def create_course(self) -> None:
+        instructor_id = self._selected_lookup_id(
+            self.instructor_lookup, self.course_instructor_var.get()
+        )
+        try:
+            course = self.service.create_course(
+                self.course_code_var.get(),
+                self.course_name_var.get(),
+                instructor_id or 0,
+                self.course_description_var.get(),
+            )
+        except ValueError as exc:
+            messagebox.showerror("Course Error", str(exc))
+            return
+        except Exception as exc:
+            messagebox.showerror("Course Error", str(exc))
+            return
+
+        self.course_code_var.set("")
+        self.course_name_var.set("")
+        self.course_description_var.set("")
+        self.refresh_courses()
+        self.refresh_admin_dashboard()
+        messagebox.showinfo("Course Created", f"{course.course_name} was created successfully.")
+        self.set_status(f"Created course {course.course_code}.")
+
+    def save_course(self) -> None:
+        instructor_id = self._selected_lookup_id(
+            self.instructor_lookup, self.course_instructor_var.get()
+        )
+        if self.editing_course_id is not None:
+            # Update mode
+            try:
+                course = self.service.update_course(
+                    self.editing_course_id,
+                    self.course_code_var.get(),
+                    self.course_name_var.get(),
+                    instructor_id or 0,
+                    self.course_description_var.get(),
+                )
+                self.refresh_courses()
+                self.refresh_admin_dashboard()
+                self._clear_course_form()
+                messagebox.showinfo("Updated", f"{course.course_name} was updated successfully.")
+                self.set_status(f"Updated course {course.course_code}.")
+            except Exception as exc:
+                messagebox.showerror("Course Update Error", str(exc))
+                self.set_status("Course update did not complete.")
+        else:
+            # Create mode
+            try:
+                course = self.service.create_course(
+                    self.course_code_var.get(),
+                    self.course_name_var.get(),
+                    instructor_id or 0,
+                    self.course_description_var.get(),
+                )
+                self.refresh_courses()
+                self.refresh_admin_dashboard()
+                self._clear_course_form()
+                messagebox.showinfo("Course Created", f"{course.course_name} was created successfully.")
+                self.set_status(f"Created course {course.course_code}.")
+            except (ValueError, Exception) as exc:
+                messagebox.showerror("Course Error", str(exc))
+                self.set_status("Course creation did not complete.")
+
+    def _clear_course_form(self) -> None:
+        self.course_code_var.set("")
+        self.course_name_var.set("")
+        self.course_description_var.set("")
+        self.editing_course_id = None
+        self.course_button.config(text="Create Course", command=self.save_course)
+
+    def edit_instructor(self) -> None:
+        selected = self._get_selected_tree_item(self.instructor_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select one instructor row first.")
+            return
+
+        instructor = self.service.get_instructor(int(selected))
+        if instructor is None:
+            messagebox.showerror("Error", "Instructor record not found.")
+            return
+
+        # Populate form fields
+        self.instructor_name_var.set(instructor.full_name)
+        self.instructor_email_var.set(instructor.email)
+        self.instructor_department_var.set(instructor.department)
+        
+        # Change button to Update mode
+        self.instructor_button.config(text="Update Instructor", command=self.save_instructor)
+        self.editing_instructor_id = instructor.id
+        self.set_status(f"Editing instructor {instructor.full_name}.")
+
+    def delete_instructor(self) -> None:
+        selected = self._get_selected_tree_item(self.instructor_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select one instructor row first.")
+            return
+
+        if not messagebox.askyesno("Delete Instructor", "Delete the selected instructor and related data?"):
+            return
+
+        try:
+            self.service.delete_instructor(int(selected))
+            self.refresh_instructors()
+            self.refresh_courses()
+            self.refresh_admin_dashboard()
+            messagebox.showinfo("Deleted", "Instructor deleted successfully.")
+        except Exception as exc:
+            messagebox.showerror("Error", str(exc))
+
+    def edit_course(self) -> None:
+        selected = self._get_selected_tree_item(self.course_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select one course row first.")
+            return
+
+        course = self.service.get_course(int(selected))
+        if course is None:
+            messagebox.showerror("Error", "Course record not found.")
+            return
+
+        # Populate form fields
+        self.course_code_var.set(course.course_code)
+        self.course_name_var.set(course.course_name)
+        self.course_description_var.set(course.description)
+        # Set instructor in combo
+        instructor_name = course.instructor_name if course.instructor_name else ""
+        if instructor_name in self.instructor_lookup:
+            self.course_instructor_var.set(instructor_name)
+        
+        # Change button to Update mode
+        self.course_button.config(text="Update Course", command=self.save_course)
+        self.editing_course_id = course.id
+        self.set_status(f"Editing course {course.course_name}.")
+
+    def delete_course(self) -> None:
+        selected = self._get_selected_tree_item(self.course_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select one course row first.")
+            return
+
+        if not messagebox.askyesno("Delete Course", "Delete the selected course and related enrollments/attendance?"):
+            return
+
+        try:
+            self.service.delete_course(int(selected))
+            self.refresh_courses()
+            self.refresh_enrollments()
+            self.refresh_admin_dashboard()
+            messagebox.showinfo("Deleted", "Course deleted successfully.")
+        except Exception as exc:
+            messagebox.showerror("Error", str(exc))
+
+    def delete_enrollment(self) -> None:
+        selected = self._get_selected_tree_item(self.enrollment_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select one enrollment row first.")
+            return
+
+        if not messagebox.askyesno("Delete Enrollment", "Delete the selected enrollment? This does not delete student/course."):
+            return
+
+        try:
+            self.service.delete_enrollment(int(selected))
+            self.refresh_enrollments()
+            self.refresh_admin_dashboard()
+            messagebox.showinfo("Deleted", "Enrollment deleted successfully.")
+        except Exception as exc:
+            messagebox.showerror("Error", str(exc))
+
+    def save_enrollment(self) -> None:
+        student_code = self.student_lookup.get(self.enrollment_student_var.get().strip(), "")
+        course_id = self._selected_lookup_id(self.course_lookup, self.enrollment_course_var.get())
+        try:
+            enrollment = self.service.enroll_student(student_code, course_id or 0)
+        except ValueError as exc:
+            messagebox.showerror("Enrollment Error", str(exc))
+            return
+        except Exception as exc:
+            messagebox.showerror("Enrollment Error", str(exc))
+            return
+
+        self.refresh_enrollments()
+        self.refresh_admin_dashboard()
+        messagebox.showinfo(
+            "Student Enrolled",
+            f"{enrollment.full_name} has been enrolled in {enrollment.course_name}.",
+        )
+        self.set_status(f"Enrolled {enrollment.student_code} into {enrollment.course_code}.")
+
+    def start_instructor_attendance(self) -> None:
+        if self.session is None or self.session.user_id is None:
+            return
+        course_id = self._selected_lookup_id(
+            self.my_course_lookup, self.instructor_attendance_course_var.get()
+        )
+        if course_id is None:
+            messagebox.showerror("Course Required", "Select one of your courses before starting attendance.")
+            return
+
+        self.set_status("Starting course attendance session...")
+        try:
+            outcomes = self.service.mark_course_attendance(
+                course_id=course_id,
+                instructor_id=self.session.user_id,
+                camera_index=self._selected_lookup_id(
+                    self.camera_lookup, self.instructor_attendance_camera_var.get()
+                ),
+                enable_mask_detection=self.mask_detection_var.get(),
+            )
+        except (RuntimeError, DependencyUnavailableError) as exc:
+            messagebox.showerror("Attendance Error", str(exc))
+            self.set_status("Attendance session did not complete.")
+            return
+        except Exception as exc:
+            messagebox.showerror("Attendance Error", str(exc))
+            self.set_status("Attendance session failed.")
+            return
+
+        if not outcomes:
+            summary_text = "No enrolled students were recognized in this course session."
+        else:
+            lines = []
+            for outcome in outcomes:
+                state = "Marked present" if outcome.created else "Already marked today"
+                lines.append(
+                    f"{outcome.student.full_name} ({outcome.student.student_code}) | "
+                    f"{outcome.course.course_code} | {state} | {outcome.mask_status}"
+                )
+            summary_text = "\n".join(lines)
+
+        if self.auto_email_var.get():
+            try:
+                recipients = self.service.send_attendance_report_email(
+                    attendance_date=date.today().strftime(DATE_FORMAT),
+                    course_id=course_id,
+                    instructor_id=self.session.user_id,
+                )
+                summary_text += "\n\nEmail sent to: " + ", ".join(recipients)
+            except Exception as exc:
+                summary_text += f"\n\nAutomatic email failed: {exc}"
+
+        self.instructor_summary_text.configure(state="normal")
+        self.instructor_summary_text.delete("1.0", "end")
+        self.instructor_summary_text.insert("1.0", summary_text + "\n")
+        self.instructor_summary_text.configure(state="disabled")
+
+        self.refresh_instructor_dashboard()
+        self.refresh_instructor_reports()
+        self.set_status("Course attendance session completed.")
+
+    def save_settings(self) -> None:
+        try:
+            settings = self.service.save_app_settings(
+                smtp_host=self.smtp_host_var.get(),
+                smtp_port=self.smtp_port_var.get(),
+                smtp_username=self.smtp_username_var.get(),
+                smtp_password=self.smtp_password_var.get(),
+                email_sender=self.email_sender_var.get(),
+                email_recipients=self.email_recipients_var.get(),
+                auto_email_reports=self.auto_email_var.get(),
+                default_camera_index=self._selected_lookup_id(
+                    self.camera_lookup, self.default_camera_var.get()
+                )
+                or 0,
+                enable_mask_detection=self.mask_detection_var.get(),
+                face_recognition_tolerance=self.face_tolerance_var.get(),
+            )
+        except ValueError as exc:
+            messagebox.showerror("Settings Error", str(exc))
+            return
+
+        self.auto_email_var.set(settings.auto_email_reports)
+        self.mask_detection_var.set(settings.enable_mask_detection)
+        self.face_tolerance_var.set(str(settings.face_recognition_tolerance))
+        self.set_status("Platform settings saved.")
+        messagebox.showinfo("Settings Saved", "Platform settings were saved successfully.")
+
+    def change_admin_password(self) -> None:
+        try:
+            self.service.change_admin_password(
+                self.session.display_name if self.session else DEFAULT_ADMIN_USERNAME,
+                self.admin_current_password_var.get(),
+                self.admin_new_password_var.get(),
+            )
+        except ValueError as exc:
+            messagebox.showerror("Password Error", str(exc))
+            return
+
+        self.admin_current_password_var.set("")
+        self.admin_new_password_var.set("")
+        self.set_status("Administrator password updated.")
+        messagebox.showinfo("Password Updated", "Administrator password updated successfully.")
+
+    def change_instructor_password(self) -> None:
+        if self.session is None or self.session.user_id is None:
+            return
+        try:
+            self.service.change_instructor_password(
+                self.session.user_id,
+                self.session.email,
+                self.instructor_current_password_var.get(),
+                self.instructor_new_password_var.get(),
+            )
+        except ValueError as exc:
+            messagebox.showerror("Password Error", str(exc))
+            return
+
+        self.instructor_current_password_var.set("")
+        self.instructor_new_password_var.set("")
+        self.set_status("Instructor password updated.")
+        messagebox.showinfo("Password Updated", "Your instructor password was updated successfully.")
+
+    def _current_admin_report_filters(self) -> tuple[str, int | None, int | None, Course | None]:
+        attendance_date = self._validate_date(self.admin_report_date_var.get())
+        course_id = self._selected_lookup_id(self.course_lookup, self.admin_report_course_var.get())
+        instructor_id = self._selected_lookup_id(
+            self.instructor_lookup, self.admin_report_instructor_var.get()
+        )
+        course = self.service.database.get_course(course_id) if course_id else None
+        return attendance_date, course_id, instructor_id, course
+
+    def export_admin_report(self) -> None:
+        try:
+            attendance_date, course_id, instructor_id, course = self._current_admin_report_filters()
+        except ValueError:
+            messagebox.showerror("Invalid Date", "Use the date format YYYY-MM-DD before exporting.")
+            return
+
+        default_path = self.service.default_export_path(attendance_date, course)
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".csv",
+            filetypes=[("CSV Files", "*.csv")],
+            initialfile=default_path.name,
+            initialdir=str(default_path.parent),
+            title="Export Attendance Report",
+        )
+        if not file_path:
+            return
+
+        self.service.export_attendance_csv(
+            Path(file_path), attendance_date, course_id, instructor_id
+        )
+        self.set_status("Admin report exported successfully.")
+
+    def email_admin_report(self) -> None:
+        try:
+            attendance_date, course_id, instructor_id, _course = self._current_admin_report_filters()
+            recipients = self.service.send_attendance_report_email(
+                attendance_date, course_id, instructor_id
+            )
+        except Exception as exc:
+            messagebox.showerror("Email Error", str(exc))
+            return
+
+        self.set_status("Admin report emailed successfully.")
+        messagebox.showinfo("Email Sent", "Report sent to:\n" + "\n".join(recipients))
+
+    def _current_instructor_report_filters(self) -> tuple[str, int | None]:
+        attendance_date = self._validate_date(self.instructor_report_date_var.get())
+        course_id = self._selected_lookup_id(
+            self.my_course_lookup, self.instructor_report_course_var.get()
+        )
+        return attendance_date, course_id
+
+    def export_instructor_report(self) -> None:
+        if self.session is None or self.session.user_id is None:
+            return
+        try:
+            attendance_date, course_id = self._current_instructor_report_filters()
+        except ValueError:
+            messagebox.showerror("Invalid Date", "Use the date format YYYY-MM-DD before exporting.")
+            return
+
+        course = self.service.database.get_course(course_id) if course_id else None
+        default_path = self.service.default_export_path(attendance_date, course)
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".csv",
+            filetypes=[("CSV Files", "*.csv")],
+            initialfile=default_path.name,
+            initialdir=str(default_path.parent),
+            title="Export Course Attendance Report",
+        )
+        if not file_path:
+            return
+
+        self.service.export_attendance_csv(
+            Path(file_path),
+            attendance_date,
+            course_id,
+            self.session.user_id,
+        )
+        self.set_status("Instructor report exported successfully.")
+
+    def email_instructor_report(self) -> None:
+        if self.session is None or self.session.user_id is None:
+            return
+        try:
+            attendance_date, course_id = self._current_instructor_report_filters()
+            recipients = self.service.send_attendance_report_email(
+                attendance_date,
+                course_id,
+                self.session.user_id,
+            )
+        except Exception as exc:
+            messagebox.showerror("Email Error", str(exc))
+            return
+
+        self.set_status("Instructor report emailed successfully.")
+        messagebox.showinfo("Email Sent", "Report sent to:\n" + "\n".join(recipients))
+
+    def refresh_all_views(self) -> None:
+        if self.session is None:
+            return
+        if self.session.role == "admin":
+            self.refresh_admin_dashboard()
+            self.refresh_students()
+            self.refresh_instructors()
+            self.refresh_courses()
+            self.refresh_enrollments()
+            self.refresh_admin_reports()
+        else:
+            self.refresh_instructor_dashboard()
+            self.refresh_instructor_courses()
+            self.refresh_instructor_roster()
+            self.refresh_instructor_reports()
+
+    def refresh_cameras(self, preferred_index: int | None = None) -> None:
+        self.camera_devices = self.service.list_available_cameras()
+        if not self.camera_devices:
+            self.camera_devices = [CameraDevice(index=0, label="Camera 0")]
+        self.camera_lookup = {device.label: device.index for device in self.camera_devices}
+
+        labels = list(self.camera_lookup.keys())
+        preferred_label = labels[0]
+        if preferred_index is not None:
+            preferred_label = next(
+                (device.label for device in self.camera_devices if device.index == preferred_index),
+                labels[0],
+            )
+
+        for combo_name in ("student_camera_combo", "default_camera_combo", "instructor_camera_combo"):
+            combo = getattr(self, combo_name, None)
+            # Only update if the widget exists and is not destroyed
+            if combo is not None:
+                try:
+                    if combo.winfo_exists():
+                        combo["values"] = labels
+                except Exception:
+                    pass  # Widget may have been destroyed
+
+        if not self.student_camera_var.get() or self.student_camera_var.get() not in labels:
+            self.student_camera_var.set(preferred_label)
+        if not self.default_camera_var.get() or self.default_camera_var.get() not in labels:
+            self.default_camera_var.set(preferred_label)
+        if not self.instructor_attendance_camera_var.get() or self.instructor_attendance_camera_var.get() not in labels:
+            self.instructor_attendance_camera_var.set(preferred_label)
+
+        if self.session is not None:
+            self.set_status(f"Detected {len(labels)} available camera option(s).")
+
+    def _build_card_row(self, parent, cards: list[tuple[str, tk.StringVar]]) -> None:
+        row = tk.Frame(parent, bg=APP_BG)
+        row.pack(fill="x", pady=(0, 14))
+        for index, (title, variable) in enumerate(cards):
+            card = tk.Frame(
+                row,
+                bg=SURFACE_BG,
+                highlightbackground="#D9E3EE",
+                highlightthickness=1,
+            )
+            card.pack(side="left", fill="both", expand=True, padx=(0 if index == 0 else 8, 0))
+            tk.Label(
+                card,
+                text=title,
+                bg=SURFACE_BG,
+                fg=TEXT_MUTED,
+                font=("Segoe UI", 10),
+            ).pack(anchor="w", padx=18, pady=(14, 6))
+            tk.Label(
+                card,
+                textvariable=variable,
+                bg=SURFACE_BG,
+                fg=TEXT_PRIMARY,
+                font=("Segoe UI", 24, "bold"),
+            ).pack(anchor="w", padx=18, pady=(0, 14))
+
+    def _selected_lookup_id(self, lookup: dict[str, int], selected_value: str) -> int | None:
+        return lookup.get(selected_value.strip())
+
+    def _get_selected_tree_item(self, tree: ttk.Treeview) -> str:
+        selection = tree.selection()
+        if selection:
+            return selection[0]
+        return tree.focus()
+
+    def _validate_date(self, value: str) -> str:
+        value = value.strip()
+        datetime.strptime(value, DATE_FORMAT)
+        return value
+
+    def set_status(self, message: str) -> None:
+        self.status_var.set(message)
+        self.update_idletasks()
+
+
+def launch_app() -> None:
+    ensure_directories()
+    database = DatabaseManager(DB_PATH)
+    face_engine = FaceEngine()
+    service = AttendanceService(database, face_engine)
+    app = AttendanceApp(service)
+    app.mainloop()

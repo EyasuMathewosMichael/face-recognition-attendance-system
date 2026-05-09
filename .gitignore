@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+env/
+venv/
+data/attendance.db
+data/encodings/
+data/face_images/
+exports/*.csv

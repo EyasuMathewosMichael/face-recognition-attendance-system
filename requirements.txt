@@ -1,0 +1,14 @@
+opencv-python>=4.10.0
+numpy>=2.0.0
+pandas>=2.2.0
+python-dateutil>=2.8.2
+tzdata>=2025.3
+six>=1.17.0
+setuptools<81
+click>=8.3.1
+pillow>=12.1.1
+face-recognition-models==0.3.0
+dlib-bin==20.0.0 ; platform_system == "Windows"
+dlib>=19.7 ; platform_system != "Windows"
+# Install `face-recognition` on Windows with `setup_windows.bat` to avoid pip's
+# failing `dlib` source-build path.
