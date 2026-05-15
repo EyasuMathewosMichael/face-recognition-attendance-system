@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from pathlib import Path
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -69,6 +70,65 @@ class ScrollableFrame(ttk.Frame):
         self.canvas.unbind_all("<MouseWheel>")
         self.canvas.unbind_all("<Button-4>")
         self.canvas.unbind_all("<Button-5>")
+
+
+class DateEntry(ttk.Frame):
+    """A simple date picker widget: three spinboxes for year, month, day."""
+
+    def __init__(self, parent, textvariable: tk.StringVar, date_format: str = "%Y-%m-%d", **kwargs):
+        super().__init__(parent, **kwargs)
+        self._var = textvariable
+        self._fmt = date_format
+        self._updating = False
+
+        today = date.today()
+        self._year = tk.IntVar(value=today.year)
+        self._month = tk.IntVar(value=today.month)
+        self._day = tk.IntVar(value=today.day)
+
+        ttk.Spinbox(self, from_=2020, to=2099, textvariable=self._year, width=5,
+                    command=self._on_spin).pack(side="left")
+        ttk.Label(self, text="-").pack(side="left")
+        ttk.Spinbox(self, from_=1, to=12, textvariable=self._month, width=3,
+                    command=self._on_spin).pack(side="left")
+        ttk.Label(self, text="-").pack(side="left")
+        ttk.Spinbox(self, from_=1, to=31, textvariable=self._day, width=3,
+                    command=self._on_spin).pack(side="left")
+
+        self._year.trace_add("write", self._on_trace)
+        self._month.trace_add("write", self._on_trace)
+        self._day.trace_add("write", self._on_trace)
+        self._var.trace_add("write", self._sync_from_var)
+        self._sync_from_var()
+
+    def _on_spin(self):
+        self._push_to_var()
+
+    def _on_trace(self, *_):
+        if not self._updating:
+            self._push_to_var()
+
+    def _push_to_var(self):
+        try:
+            d = date(self._year.get(), self._month.get(), self._day.get())
+            self._updating = True
+            self._var.set(d.strftime(self._fmt))
+            self._updating = False
+        except ValueError:
+            pass
+
+    def _sync_from_var(self, *_):
+        if self._updating:
+            return
+        try:
+            d = datetime.strptime(self._var.get(), self._fmt).date()
+            self._updating = True
+            self._year.set(d.year)
+            self._month.set(d.month)
+            self._day.set(d.day)
+            self._updating = False
+        except ValueError:
+            pass
 
 
 class AttendanceApp(tk.Tk):
@@ -786,6 +846,7 @@ class AttendanceApp(tk.Tk):
         action_frame.pack(fill="x", pady=(10, 0))
         ttk.Button(action_frame, text="Edit Selected", command=self.edit_course).pack(side="left", padx=(0, 8))
         ttk.Button(action_frame, text="Delete Selected", command=self.delete_course).pack(side="left")
+        ttk.Button(action_frame, text="View Enrolled Students", command=self.view_course_enrollments).pack(side="left", padx=(8, 0))
 
         enrollment_table_panel = ttk.LabelFrame(
             grids,
@@ -850,7 +911,7 @@ class AttendanceApp(tk.Tk):
         )
         controls.pack(fill="x")
         ttk.Label(controls, text="Date").grid(row=0, column=0, sticky="w", pady=6)
-        ttk.Entry(controls, textvariable=self.admin_report_date_var, width=16).grid(
+        DateEntry(controls, textvariable=self.admin_report_date_var).grid(
             row=0, column=1, sticky="w", padx=(10, 14), pady=6
         )
         ttk.Label(controls, text="Course").grid(row=0, column=2, sticky="w", pady=6)
@@ -1176,7 +1237,7 @@ class AttendanceApp(tk.Tk):
         )
         controls.pack(fill="x")
         ttk.Label(controls, text="Date").grid(row=0, column=0, sticky="w", pady=6)
-        ttk.Entry(controls, textvariable=self.instructor_report_date_var, width=16).grid(
+        DateEntry(controls, textvariable=self.instructor_report_date_var).grid(
             row=0, column=1, sticky="w", padx=(10, 14), pady=6
         )
         ttk.Label(controls, text="Course").grid(row=0, column=2, sticky="w", pady=6)
@@ -1267,9 +1328,18 @@ class AttendanceApp(tk.Tk):
         name = self.current_instructor.full_name if self.current_instructor else self.session.display_name
         email = self.current_instructor.email if self.current_instructor else self.session.email
         department = self.current_instructor.department if self.current_instructor else ""
-        tk.Label(profile_panel, text=f"Name: {name}", bg=SURFACE_BG, fg=TEXT_PRIMARY, font=("Segoe UI", 12, "bold")).pack(anchor="w", pady=6)
-        tk.Label(profile_panel, text=f"Email: {email}", bg=SURFACE_BG, fg=TEXT_MUTED, font=("Segoe UI", 11)).pack(anchor="w", pady=4)
-        tk.Label(profile_panel, text=f"Department: {department}", bg=SURFACE_BG, fg=TEXT_MUTED, font=("Segoe UI", 11)).pack(anchor="w", pady=4)
+
+        self.profile_name_var = tk.StringVar(value=name)
+        self.profile_department_var = tk.StringVar(value=department)
+
+        ttk.Label(profile_panel, text="Full Name").grid(row=0, column=0, sticky="w", pady=6)
+        ttk.Entry(profile_panel, textvariable=self.profile_name_var, width=34).grid(row=0, column=1, sticky="ew", padx=(10, 0), pady=6)
+        ttk.Label(profile_panel, text="Email").grid(row=1, column=0, sticky="w", pady=6)
+        tk.Label(profile_panel, text=email, bg=APP_BG, fg=TEXT_MUTED, font=("Segoe UI", 10)).grid(row=1, column=1, sticky="w", padx=(10, 0), pady=6)
+        ttk.Label(profile_panel, text="Department").grid(row=2, column=0, sticky="w", pady=6)
+        ttk.Entry(profile_panel, textvariable=self.profile_department_var, width=34).grid(row=2, column=1, sticky="ew", padx=(10, 0), pady=6)
+        ttk.Button(profile_panel, text="Save Profile", command=self.save_instructor_profile).grid(row=3, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        profile_panel.columnconfigure(1, weight=1)
 
         password_panel = ttk.LabelFrame(
             content_frame,
@@ -1630,24 +1700,37 @@ class AttendanceApp(tk.Tk):
                 messagebox.showerror("Student Update Error", str(exc))
                 self.set_status("Student update did not complete.")
         else:
-            # Create mode
-            self.set_status("Opening camera for student registration...")
-            try:
-                student = self.service.register_student(
-                    self.student_code_var.get(),
-                    self.student_name_var.get(),
-                    self.student_department_var.get(),
-                    self.student_email_var.get(),
-                    self._selected_lookup_id(self.camera_lookup, self.student_camera_var.get()),
-                )
-                self.refresh_students()
-                self.refresh_admin_dashboard()
-                self._clear_student_form()
-                messagebox.showinfo("Student Registered", f"{student.full_name} was registered successfully.")
-                self.set_status(f"Registered student {student.full_name}.")
-            except (ValueError, RuntimeError, DependencyUnavailableError) as exc:
-                messagebox.showerror("Student Registration Error", str(exc))
-                self.set_status("Student registration did not complete.")
+            # Create mode — run face capture in a background thread to keep UI responsive
+            self.student_button.config(state="disabled", text="Capturing face…")
+            self.set_status("Camera opening — look at the camera, press SPACE to capture, Q to cancel.")
+            self.update_idletasks()
+
+            code = self.student_code_var.get()
+            name = self.student_name_var.get()
+            dept = self.student_department_var.get()
+            email = self.student_email_var.get()
+            cam_id = self._selected_lookup_id(self.camera_lookup, self.student_camera_var.get())
+
+            def _register():
+                try:
+                    student = self.service.register_student(code, name, dept, email, cam_id)
+                    self.after(0, lambda: self._on_registration_done(student, None))
+                except Exception as exc:
+                    self.after(0, lambda: self._on_registration_done(None, exc))
+
+            threading.Thread(target=_register, daemon=True).start()
+
+    def _on_registration_done(self, student, error) -> None:
+        self.student_button.config(state="normal", text="Capture Face & Register")
+        if error:
+            messagebox.showerror("Student Registration Error", str(error))
+            self.set_status("Student registration did not complete.")
+        else:
+            self.refresh_students()
+            self.refresh_admin_dashboard()
+            self._clear_student_form()
+            messagebox.showinfo("Student Registered", f"{student.full_name} was registered successfully.")
+            self.set_status(f"Registered student {student.full_name}.")
 
     def _clear_student_form(self) -> None:
         self.student_code_var.set("")
@@ -2001,23 +2084,40 @@ class AttendanceApp(tk.Tk):
             messagebox.showerror("Course Required", "Select one of your courses before starting attendance.")
             return
 
-        self.set_status("Starting course attendance session...")
-        try:
-            outcomes = self.service.mark_course_attendance(
-                course_id=course_id,
-                instructor_id=self.session.user_id,
-                camera_index=self._selected_lookup_id(
-                    self.camera_lookup, self.instructor_attendance_camera_var.get()
-                ),
-                enable_mask_detection=self.mask_detection_var.get(),
-            )
-        except (RuntimeError, DependencyUnavailableError) as exc:
-            messagebox.showerror("Attendance Error", str(exc))
+        self.set_status("Camera opening — face the camera, press Q when done.")
+        self.instructor_summary_text.configure(state="normal")
+        self.instructor_summary_text.delete("1.0", "end")
+        self.instructor_summary_text.insert("1.0", "Attendance session running — camera window is open…\n")
+        self.instructor_summary_text.configure(state="disabled")
+
+        cam_id = self._selected_lookup_id(self.camera_lookup, self.instructor_attendance_camera_var.get())
+        mask_on = self.mask_detection_var.get()
+        instructor_id = self.session.user_id
+        auto_email = self.auto_email_var.get()
+        today = date.today().strftime(DATE_FORMAT)
+
+        def _run():
+            try:
+                outcomes = self.service.mark_course_attendance(
+                    course_id=course_id,
+                    instructor_id=instructor_id,
+                    camera_index=cam_id,
+                    enable_mask_detection=mask_on,
+                )
+                self.after(0, lambda: self._on_attendance_done(outcomes, course_id, instructor_id, today, auto_email, None))
+            except Exception as exc:
+                self.after(0, lambda: self._on_attendance_done(None, course_id, instructor_id, today, auto_email, exc))
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _on_attendance_done(self, outcomes, course_id, instructor_id, today, auto_email, error) -> None:
+        if error:
+            messagebox.showerror("Attendance Error", str(error))
             self.set_status("Attendance session did not complete.")
-            return
-        except Exception as exc:
-            messagebox.showerror("Attendance Error", str(exc))
-            self.set_status("Attendance session failed.")
+            self.instructor_summary_text.configure(state="normal")
+            self.instructor_summary_text.delete("1.0", "end")
+            self.instructor_summary_text.insert("1.0", f"Session failed: {error}\n")
+            self.instructor_summary_text.configure(state="disabled")
             return
 
         if not outcomes:
@@ -2032,12 +2132,12 @@ class AttendanceApp(tk.Tk):
                 )
             summary_text = "\n".join(lines)
 
-        if self.auto_email_var.get():
+        if auto_email:
             try:
                 recipients = self.service.send_attendance_report_email(
-                    attendance_date=date.today().strftime(DATE_FORMAT),
+                    attendance_date=today,
                     course_id=course_id,
-                    instructor_id=self.session.user_id,
+                    instructor_id=instructor_id,
                 )
                 summary_text += "\n\nEmail sent to: " + ", ".join(recipients)
             except Exception as exc:
@@ -2305,6 +2405,72 @@ class AttendanceApp(tk.Tk):
     def set_status(self, message: str) -> None:
         self.status_var.set(message)
         self.update_idletasks()
+
+    def view_course_enrollments(self) -> None:
+        """Show a popup listing all students enrolled in the selected course."""
+        selected = self._get_selected_tree_item(self.course_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select a course first.")
+            return
+        course = self.service.get_course(int(selected))
+        if course is None:
+            return
+        students = self.service.list_students_by_course(course.id)
+
+        win = tk.Toplevel(self)
+        win.title(f"Enrolled Students — {course.course_code}: {course.course_name}")
+        win.geometry("560x420")
+        win.configure(bg=APP_BG)
+        win.grab_set()
+
+        ttk.Label(win, text=f"{course.course_name}  ({len(students)} enrolled)",
+                  font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=18, pady=(14, 6))
+
+        frame = ttk.Frame(win, padding=(18, 0, 18, 18))
+        frame.pack(fill="both", expand=True)
+        cols = ("student_code", "full_name", "department", "email")
+        tree = ttk.Treeview(frame, columns=cols, show="headings", height=14)
+        sb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=sb.set)
+        for col, title, w in [("student_code", "ID", 100), ("full_name", "Name", 180),
+                               ("department", "Dept", 130), ("email", "Email", 180)]:
+            tree.heading(col, text=title)
+            tree.column(col, width=w)
+        for s in students:
+            tree.insert("", "end", values=(s.student_code, s.full_name, s.department, s.email or "-"))
+        tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+        if not students:
+            ttk.Label(win, text="No students enrolled yet.", foreground=TEXT_MUTED).pack(pady=10)
+
+    def save_instructor_profile(self) -> None:
+        """Save editable profile fields (name, department) for the logged-in instructor."""
+        if self.session is None or self.session.user_id is None:
+            return
+        new_name = self.profile_name_var.get().strip()
+        new_dept = self.profile_department_var.get().strip()
+        if not new_name:
+            messagebox.showerror("Validation", "Name cannot be empty.")
+            return
+        try:
+            instructor = self.service.update_instructor(
+                self.session.user_id,
+                new_name,
+                self.session.email,
+                new_dept,
+            )
+            self.current_instructor = instructor
+            self.session = self.session.__class__(
+                role=self.session.role,
+                user_id=self.session.user_id,
+                display_name=instructor.full_name,
+                email=self.session.email,
+            )
+            self.set_status("Profile updated successfully.")
+            messagebox.showinfo("Profile Saved", "Your profile has been updated.")
+        except Exception as exc:
+            messagebox.showerror("Profile Error", str(exc))
 
 
 def launch_app() -> None:
