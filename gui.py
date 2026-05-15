@@ -145,9 +145,28 @@ class AttendanceApp(tk.Tk):
         self.my_course_lookup: dict[str, int] = {}
         self.camera_devices: list[CameraDevice] = []
 
+        # Compute responsive dimensions based on actual screen size
+        self._sw = self.winfo_screenwidth()
+        self._sh = self.winfo_screenheight()
+        # Main window: 96% of screen, capped at 1380x860
+        self._win_w = min(int(self._sw * 0.96), 1380)
+        self._win_h = min(int(self._sh * 0.92), 860)
+        # Login window: 85% of screen, capped at 1100x700
+        self._login_w = min(int(self._sw * 0.85), 1100)
+        self._login_h = min(int(self._sh * 0.88), 700)
+        # Minimum usable size
+        self._min_w = min(int(self._sw * 0.80), 1000)
+        self._min_h = min(int(self._sh * 0.80), 640)
+        # Tree row height and font scale
+        self._small = self._sw < 1366
+        self._tree_h = 7 if self._small else 10
+        self._font_size = 9 if self._small else 10
+        self._heading_size = 10 if self._small else 11
+
         self.title("Professional Face Recognition Attendance System")
-        self.geometry("1380x860")
-        self.minsize(1180, 760)
+        self.geometry(f"{self._win_w}x{self._win_h}")
+        self.minsize(self._min_w, self._min_h)
+        self.state("zoomed")  # start maximised
         self.configure(bg=APP_BG)
         self.bind("<FocusIn>", self._on_focus_in)
 
@@ -158,21 +177,25 @@ class AttendanceApp(tk.Tk):
 
     def _configure_styles(self) -> None:
         self.style.theme_use("clam")
+        fs = self._font_size
+        hs = self._heading_size
         self.style.configure("TFrame", background=APP_BG)
         self.style.configure("Panel.TLabelframe", background=SURFACE_BG, foreground=TEXT_PRIMARY)
         self.style.configure(
             "Panel.TLabelframe.Label",
             background=SURFACE_BG,
             foreground=TEXT_PRIMARY,
-            font=("Segoe UI", 11, "bold"),
+            font=("Segoe UI", hs, "bold"),
         )
-        self.style.configure("TLabel", background=APP_BG, foreground=TEXT_PRIMARY, font=("Segoe UI", 10))
+        self.style.configure("TLabel", background=APP_BG, foreground=TEXT_PRIMARY, font=("Segoe UI", fs))
         self.style.configure("Muted.TLabel", background=APP_BG, foreground=TEXT_MUTED)
-        self.style.configure("Treeview", rowheight=28, font=("Segoe UI", 10), fieldbackground=SURFACE_BG, background=SURFACE_BG)
-        self.style.configure("Treeview.Heading", font=("Segoe UI", 10, "bold"))
+        row_h = 24 if self._small else 28
+        self.style.configure("Treeview", rowheight=row_h, font=("Segoe UI", fs), fieldbackground=SURFACE_BG, background=SURFACE_BG)
+        self.style.configure("Treeview.Heading", font=("Segoe UI", fs, "bold"))
         self.style.configure("TNotebook", background=APP_BG, borderwidth=0)
-        self.style.configure("TNotebook.Tab", padding=(16, 10), font=("Segoe UI", 10, "bold"))
-        self.style.configure("TEntry", padding=6)
+        tab_pad = (10, 7) if self._small else (16, 10)
+        self.style.configure("TNotebook.Tab", padding=tab_pad, font=("Segoe UI", fs, "bold"))
+        self.style.configure("TEntry", padding=4 if self._small else 6)
         self.style.configure("TCombobox", padding=4)
 
     def _create_variables(self) -> None:
@@ -263,7 +286,8 @@ class AttendanceApp(tk.Tk):
         self._clear_window()
         self.session = None
         self.current_instructor = None
-        self.geometry("1100x700")
+        self.geometry(f"{self._login_w}x{self._login_h}")
+        self.state("normal")
 
         shell = tk.Frame(self, bg=APP_BG)
         shell.pack(fill="both", expand=True, padx=28, pady=28)
@@ -276,9 +300,9 @@ class AttendanceApp(tk.Tk):
             text="Professional Attendance Platform",
             bg=HEADER_BG,
             fg="white",
-            font=("Segoe UI", 22, "bold"),
+            font=("Segoe UI", 18 if self._small else 22, "bold"),
             anchor="w",
-        ).pack(fill="x", padx=28, pady=(36, 12))
+        ).pack(fill="x", padx=20, pady=(24, 8))
         tk.Label(
             brand,
             text=(
@@ -288,11 +312,11 @@ class AttendanceApp(tk.Tk):
             ),
             bg=HEADER_BG,
             fg="#CBD5E1",
-            font=("Segoe UI", 12),
+            font=("Segoe UI", 10 if self._small else 12),
             justify="left",
             anchor="w",
-        ).pack(fill="x", padx=28)
-        tk.Frame(brand, bg=HEADER_ACCENT, height=4).pack(fill="x", padx=28, pady=(24, 24))
+        ).pack(fill="x", padx=20)
+        tk.Frame(brand, bg=HEADER_ACCENT, height=3).pack(fill="x", padx=20, pady=(16, 16))
 
         for item in (
             "Role-based login for administrators and instructors",
@@ -305,9 +329,9 @@ class AttendanceApp(tk.Tk):
                 text=f"• {item}",
                 bg=HEADER_BG,
                 fg="#E2E8F0",
-                font=("Segoe UI", 11),
+                font=("Segoe UI", 10 if self._small else 11),
                 anchor="w",
-            ).pack(fill="x", padx=28, pady=6)
+            ).pack(fill="x", padx=20, pady=4)
 
         card = tk.Frame(
             shell,
@@ -435,25 +459,26 @@ class AttendanceApp(tk.Tk):
         self.face_tolerance_var.set(str(settings.face_recognition_tolerance))
 
         self._clear_window()
-        self.geometry("1380x860")
+        self.geometry(f"{self._win_w}x{self._win_h}")
+        self.state("zoomed")
 
-        header = tk.Frame(self, bg=HEADER_BG, height=88)
+        header = tk.Frame(self, bg=HEADER_BG, height=70 if self._small else 88)
         header.pack(fill="x")
         title_frame = tk.Frame(header, bg=HEADER_BG)
-        title_frame.pack(side="left", fill="y", padx=24, pady=16)
+        title_frame.pack(side="left", fill="y", padx=16, pady=10)
         tk.Label(
             title_frame,
             text="Professional Attendance Platform",
             bg=HEADER_BG,
             fg="white",
-            font=("Segoe UI", 20, "bold"),
+            font=("Segoe UI", 16 if self._small else 20, "bold"),
         ).pack(anchor="w")
         tk.Label(
             title_frame,
             text="Administrator Workspace" if self.session and self.session.role == "admin" else "Instructor Workspace",
             bg=HEADER_BG,
             fg="#C7D2FE",
-            font=("Segoe UI", 11),
+            font=("Segoe UI", 9 if self._small else 11),
         ).pack(anchor="w")
 
         right_header = tk.Frame(header, bg=HEADER_BG)
@@ -467,7 +492,7 @@ class AttendanceApp(tk.Tk):
         ).pack(side="left", padx=(0, 16))
         ttk.Button(right_header, text="Switch Account", command=self.logout).pack(side="left")
 
-        content = ttk.Frame(self, padding=(18, 18, 18, 10))
+        content = ttk.Frame(self, padding=(12 if self._small else 18, 12 if self._small else 18, 12 if self._small else 18, 8))
         content.pack(fill="both", expand=True)
 
         self.main_notebook = ttk.Notebook(content)
@@ -555,12 +580,12 @@ class AttendanceApp(tk.Tk):
         panel.pack(fill="both", expand=True)
         self.admin_overview_text = tk.Text(
             panel,
-            height=16,
+            height=12 if self._small else 16,
             wrap="word",
             bg=SURFACE_BG,
             fg=TEXT_PRIMARY,
             relief="flat",
-            font=("Segoe UI", 10),
+            font=("Segoe UI", self._font_size),
         )
         self.admin_overview_text.pack(fill="both", expand=True)
 
@@ -625,7 +650,7 @@ class AttendanceApp(tk.Tk):
         columns = ("student_code", "full_name", "department", "email")
         tree_frame = ttk.Frame(table_panel)
         tree_frame.pack(fill="both", expand=True)
-        self.student_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=10, selectmode="browse")
+        self.student_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=self._tree_h, selectmode="browse")
         tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.student_tree.yview)
         self.student_tree.configure(yscrollcommand=tree_scrollbar.set)
         for heading, title, width in [
@@ -708,7 +733,7 @@ class AttendanceApp(tk.Tk):
         columns = ("full_name", "email", "department")
         tree_frame = ttk.Frame(table_panel)
         tree_frame.pack(fill="both", expand=True)
-        self.instructor_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=10)
+        self.instructor_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=self._tree_h)
         tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.instructor_tree.yview)
         self.instructor_tree.configure(yscrollcommand=tree_scrollbar.set)
         for heading, title, width in [
@@ -822,7 +847,7 @@ class AttendanceApp(tk.Tk):
         course_columns = ("course_code", "course_name", "instructor_name")
         tree_frame = ttk.Frame(course_table_panel)
         tree_frame.pack(fill="both", expand=True)
-        self.course_tree = ttk.Treeview(tree_frame, columns=course_columns, show="headings", height=10, selectmode="browse")
+        self.course_tree = ttk.Treeview(tree_frame, columns=course_columns, show="headings", height=self._tree_h, selectmode="browse")
         tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.course_tree.yview)
         self.course_tree.configure(yscrollcommand=tree_scrollbar.set)
         for heading, title, width in [
@@ -971,7 +996,7 @@ class AttendanceApp(tk.Tk):
         )
         tree_frame = ttk.Frame(records_panel)
         tree_frame.pack(fill="both", expand=True)
-        self.admin_report_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=10)
+        self.admin_report_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=self._tree_h)
         tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.admin_report_tree.yview)
         self.admin_report_tree.configure(yscrollcommand=tree_scrollbar.set)
         for heading, title, width in [
@@ -1118,7 +1143,7 @@ class AttendanceApp(tk.Tk):
         columns = ("course_code", "course_name", "instructor_name")
         tree_frame = ttk.Frame(panel)
         tree_frame.pack(fill="both", expand=True)
-        self.instructor_course_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=10)
+        self.instructor_course_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=self._tree_h)
         tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.instructor_course_tree.yview)
         self.instructor_course_tree.configure(yscrollcommand=tree_scrollbar.set)
         for heading, title, width in [
@@ -1192,7 +1217,7 @@ class AttendanceApp(tk.Tk):
         roster_columns = ("student_code", "full_name", "department")
         tree_frame = ttk.Frame(roster_panel)
         tree_frame.pack(fill="both", expand=True)
-        self.instructor_roster_tree = ttk.Treeview(tree_frame, columns=roster_columns, show="headings", height=10)
+        self.instructor_roster_tree = ttk.Treeview(tree_frame, columns=roster_columns, show="headings", height=self._tree_h)
         tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.instructor_roster_tree.yview)
         self.instructor_roster_tree.configure(yscrollcommand=tree_scrollbar.set)
         for heading, title, width in [
@@ -1218,7 +1243,7 @@ class AttendanceApp(tk.Tk):
             bg=SURFACE_BG,
             fg=TEXT_PRIMARY,
             relief="flat",
-            font=("Segoe UI", 10),
+            font=("Segoe UI", self._font_size),
         )
         self.instructor_summary_text.pack(fill="both", expand=True)
         self.instructor_summary_text.insert("1.0", "Select a course and start an attendance session.\n")
@@ -1280,7 +1305,7 @@ class AttendanceApp(tk.Tk):
         columns = ("student_code", "full_name", "course_code", "course_name", "check_in_time", "status")
         tree_frame = ttk.Frame(records_panel)
         tree_frame.pack(fill="both", expand=True)
-        self.instructor_report_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=10)
+        self.instructor_report_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=self._tree_h)
         tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.instructor_report_tree.yview)
         self.instructor_report_tree.configure(yscrollcommand=tree_scrollbar.set)
         for heading, title, width in [
@@ -2378,15 +2403,15 @@ class AttendanceApp(tk.Tk):
                 text=title,
                 bg=SURFACE_BG,
                 fg=TEXT_MUTED,
-                font=("Segoe UI", 10),
-            ).pack(anchor="w", padx=18, pady=(14, 6))
+                font=("Segoe UI", self._font_size),
+            ).pack(anchor="w", padx=12, pady=(10, 4))
             tk.Label(
                 card,
                 textvariable=variable,
                 bg=SURFACE_BG,
                 fg=TEXT_PRIMARY,
-                font=("Segoe UI", 24, "bold"),
-            ).pack(anchor="w", padx=18, pady=(0, 14))
+                font=("Segoe UI", 20 if self._small else 24, "bold"),
+            ).pack(anchor="w", padx=12, pady=(0, 10))
 
     def _selected_lookup_id(self, lookup: dict[str, int], selected_value: str) -> int | None:
         return lookup.get(selected_value.strip())
@@ -2429,7 +2454,7 @@ class AttendanceApp(tk.Tk):
         frame = ttk.Frame(win, padding=(18, 0, 18, 18))
         frame.pack(fill="both", expand=True)
         cols = ("student_code", "full_name", "department", "email")
-        tree = ttk.Treeview(frame, columns=cols, show="headings", height=14)
+        tree = ttk.Treeview(frame, columns=cols, show="headings", height=self._tree_h + 4)
         sb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)
         for col, title, w in [("student_code", "ID", 100), ("full_name", "Name", 180),
