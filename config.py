@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -5,7 +6,14 @@ DATA_DIR = BASE_DIR / "data"
 FACE_IMAGES_DIR = DATA_DIR / "face_images"
 ENCODINGS_DIR = DATA_DIR / "encodings"
 EXPORTS_DIR = BASE_DIR / "exports"
-DB_PATH = DATA_DIR / "attendance.db"
+
+# PostgreSQL connection — set these via environment variables or a .env file.
+# Example: set DB_HOST=192.168.1.10 before running the app.
+DB_HOST = os.environ.get("DB_HOST", "localhost")
+DB_PORT = int(os.environ.get("DB_PORT", "5432"))
+DB_NAME = os.environ.get("DB_NAME", "attendance")
+DB_USER = os.environ.get("DB_USER", "postgres")
+DB_PASSWORD = os.environ.get("DB_PASSWORD", "")
 
 DATE_FORMAT = "%Y-%m-%d"
 TIME_FORMAT = "%H:%M:%S"

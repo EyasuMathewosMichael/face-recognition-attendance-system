@@ -5,7 +5,11 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from config import (
     DATE_FORMAT,
-    DB_PATH,
+    DB_HOST,
+    DB_PORT,
+    DB_NAME,
+    DB_USER,
+    DB_PASSWORD,
     DEFAULT_ADMIN_PASSWORD,
     DEFAULT_ADMIN_USERNAME,
     DEFAULT_INSTRUCTOR_PASSWORD,
@@ -2305,7 +2309,13 @@ class AttendanceApp(tk.Tk):
 
 def launch_app() -> None:
     ensure_directories()
-    database = DatabaseManager(DB_PATH)
+    database = DatabaseManager(
+        host=DB_HOST,
+        port=DB_PORT,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASSWORD,
+    )
     face_engine = FaceEngine()
     service = AttendanceService(database, face_engine)
     app = AttendanceApp(service)

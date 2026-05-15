@@ -10,5 +10,6 @@ pillow>=12.1.1
 face-recognition-models==0.3.0
 dlib-bin==20.0.0 ; platform_system == "Windows"
 dlib>=19.7 ; platform_system != "Windows"
+psycopg2-binary>=2.9.9
 # Install `face-recognition` on Windows with `setup_windows.bat` to avoid pip's
 # failing `dlib` source-build path.
