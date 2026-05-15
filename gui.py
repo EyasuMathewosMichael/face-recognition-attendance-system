@@ -492,7 +492,7 @@ class AttendanceApp(tk.Tk):
         ).pack(side="left", padx=(0, 16))
         ttk.Button(right_header, text="Switch Account", command=self.logout).pack(side="left")
 
-        content = ttk.Frame(self, padding=(12 if self._small else 18, 12 if self._small else 18, 12 if self._small else 18, 8))
+        content = ttk.Frame(self, padding=(6, 6, 6, 4))
         content.pack(fill="both", expand=True)
 
         self.main_notebook = ttk.Notebook(content)
@@ -517,9 +517,10 @@ class AttendanceApp(tk.Tk):
         self.refresh_all_views()
 
     def _add_tab(self, title: str) -> ttk.Frame:
-        pad = 8 if self._small else 14
-        tab = ttk.Frame(self.main_notebook, padding=pad)
+        tab = ttk.Frame(self.main_notebook, padding=4)
         self.main_notebook.add(tab, text=title)
+        tab.rowconfigure(0, weight=1)
+        tab.columnconfigure(0, weight=1)
         return tab
 
     def _on_tab_changed(self, event) -> None:
@@ -558,9 +559,10 @@ class AttendanceApp(tk.Tk):
         self._build_instructor_profile_tab()
 
     def _build_admin_dashboard_tab(self) -> None:
-        scrollable = ScrollableFrame(self.admin_dashboard_tab)
-        scrollable.pack(fill="both", expand=True)
-        content_frame = scrollable.scrollable_frame
+        content_frame = ttk.Frame(self.admin_dashboard_tab)
+        content_frame.pack(fill="both", expand=True)
+        content_frame.rowconfigure(1, weight=1)
+        content_frame.columnconfigure(0, weight=1)
 
         self._build_card_row(
             content_frame,
@@ -576,12 +578,13 @@ class AttendanceApp(tk.Tk):
             content_frame,
             text="Operations Snapshot",
             style="Panel.TLabelframe",
-            padding=18,
+            padding=8,
         )
         panel.pack(fill="both", expand=True)
+        panel.rowconfigure(0, weight=1)
+        panel.columnconfigure(0, weight=1)
         self.admin_overview_text = tk.Text(
             panel,
-            height=12 if self._small else 16,
             wrap="word",
             bg=SURFACE_BG,
             fg=TEXT_PRIMARY,
@@ -591,19 +594,19 @@ class AttendanceApp(tk.Tk):
         self.admin_overview_text.pack(fill="both", expand=True)
 
     def _build_students_tab(self) -> None:
-        scrollable = ScrollableFrame(self.admin_students_tab)
-        scrollable.pack(fill="both", expand=True)
-        content_frame = scrollable.scrollable_frame
-        pad = 8 if self._small else 14
-        py = 4 if self._small else 6
+        content_frame = ttk.Frame(self.admin_students_tab)
+        content_frame.pack(fill="both", expand=True)
+        content_frame.rowconfigure(1, weight=1)
+        content_frame.columnconfigure(0, weight=1)
+        pad = 6
+        py = 3
 
         top = ttk.LabelFrame(content_frame, text="Register Student",
                              style="Panel.TLabelframe", padding=pad)
-        top.pack(fill="x")
+        top.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        top.columnconfigure(1, weight=3)
+        top.columnconfigure(3, weight=2)
 
-        # Left column: fields
-        left = ttk.Frame(top)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, pad))
         fields = [
             ("Student ID", self.student_code_var),
             ("Full Name", self.student_name_var),
@@ -611,46 +614,41 @@ class AttendanceApp(tk.Tk):
             ("Email", self.student_email_var),
         ]
         for i, (label, var) in enumerate(fields):
-            ttk.Label(left, text=label).grid(row=i, column=0, sticky="w", pady=py)
-            ttk.Entry(left, textvariable=var).grid(row=i, column=1, sticky="ew", padx=(8, 0), pady=py)
-        left.columnconfigure(1, weight=1)
+            ttk.Label(top, text=label).grid(row=i, column=0, sticky="w", pady=py, padx=(0, 6))
+            ttk.Entry(top, textvariable=var).grid(row=i, column=1, sticky="ew", padx=(0, 12), pady=py)
 
-        # Right column: camera
-        right = ttk.Frame(top)
-        right.grid(row=0, column=1, sticky="nsew")
-        ttk.Label(right, text="Camera").grid(row=0, column=0, sticky="w", pady=py)
-        self.student_camera_combo = ttk.Combobox(right, textvariable=self.student_camera_var, state="readonly")
-        self.student_camera_combo.grid(row=0, column=1, sticky="ew", padx=(8, 0), pady=py)
-        ttk.Button(right, text="Refresh Cameras", command=self.refresh_cameras).grid(
-            row=1, column=0, columnspan=2, sticky="ew", pady=py)
-        right.columnconfigure(1, weight=1)
-
-        top.columnconfigure(0, weight=3)
-        top.columnconfigure(1, weight=2)
-
+        ttk.Label(top, text="Camera").grid(row=0, column=2, sticky="w", pady=py, padx=(0, 6))
+        self.student_camera_combo = ttk.Combobox(top, textvariable=self.student_camera_var, state="readonly")
+        self.student_camera_combo.grid(row=0, column=3, sticky="ew", pady=py)
+        ttk.Button(top, text="Refresh Cameras", command=self.refresh_cameras).grid(
+            row=1, column=2, columnspan=2, sticky="ew", pady=py)
         self.student_button = ttk.Button(top, text="Capture Face & Register", command=self.save_student)
-        self.student_button.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
+        self.student_button.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(pad, 0))
 
         table_panel = ttk.LabelFrame(content_frame, text="Registered Students",
                                      style="Panel.TLabelframe", padding=pad)
-        table_panel.pack(fill="both", expand=True, pady=(pad, 0))
+        table_panel.grid(row=1, column=0, sticky="nsew")
+        table_panel.rowconfigure(1, weight=1)
+        table_panel.columnconfigure(0, weight=1)
 
         search_frame = ttk.Frame(table_panel)
-        search_frame.pack(fill="x", pady=(0, 6))
+        search_frame.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         ttk.Label(search_frame, text="Search:").pack(side="left")
         self.student_search_var = tk.StringVar()
-        search_entry = ttk.Entry(search_frame, textvariable=self.student_search_var)
-        search_entry.pack(side="left", fill="x", expand=True, padx=(5, 5))
-        search_entry.bind("<KeyRelease>", lambda e: self._filter_students())
+        se = ttk.Entry(search_frame, textvariable=self.student_search_var)
+        se.pack(side="left", fill="x", expand=True, padx=(4, 4))
+        se.bind("<KeyRelease>", lambda e: self._filter_students())
         ttk.Button(search_frame, text="Clear", command=self._clear_student_search).pack(side="left")
 
         columns = ("student_code", "full_name", "department", "email")
         tree_frame = ttk.Frame(table_panel)
-        tree_frame.pack(fill="both", expand=True)
+        tree_frame.grid(row=1, column=0, sticky="nsew")
+        tree_frame.rowconfigure(0, weight=1)
+        tree_frame.columnconfigure(0, weight=1)
         self.student_tree = ttk.Treeview(tree_frame, columns=columns, show="headings",
                                          height=self._tree_h, selectmode="browse")
-        tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.student_tree.yview)
-        self.student_tree.configure(yscrollcommand=tree_scrollbar.set)
+        sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.student_tree.yview)
+        self.student_tree.configure(yscrollcommand=sb.set)
         for col, title, stretch in [
             ("student_code", "Student ID", False),
             ("full_name", "Full Name", True),
@@ -660,443 +658,504 @@ class AttendanceApp(tk.Tk):
             self.student_tree.heading(col, text=title,
                                       command=lambda c=col: self._sort_treeview(self.student_tree, c, False))
             self.student_tree.column(col, stretch=stretch,
-                                     anchor="center" if col == "student_code" else "w",
-                                     minwidth=80)
-        self.student_tree.pack(side="left", fill="both", expand=True)
-        tree_scrollbar.pack(side="right", fill="y")
+                                     anchor="center" if col == "student_code" else "w", minwidth=80)
+        self.student_tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
         self._bind_selectable_tree(self.student_tree)
         self.student_tree.bind("<Double-1>", lambda _e: self.edit_student())
 
-        action_frame = ttk.Frame(table_panel)
-        action_frame.pack(fill="x", pady=(6, 0))
-        ttk.Button(action_frame, text="Edit Selected", command=self.edit_student).pack(side="left", padx=(0, 6))
-        ttk.Button(action_frame, text="Delete Selected", command=self.delete_student).pack(side="left")
+        af = ttk.Frame(table_panel)
+        af.grid(row=2, column=0, sticky="ew", pady=(4, 0))
+        ttk.Button(af, text="Edit Selected", command=self.edit_student).pack(side="left", padx=(0, 4))
+        ttk.Button(af, text="Delete Selected", command=self.delete_student).pack(side="left")
 
     def _build_instructors_tab(self) -> None:
-        scrollable = ScrollableFrame(self.admin_instructors_tab)
-        scrollable.pack(fill="both", expand=True)
-        content_frame = scrollable.scrollable_frame
-        pad = 8 if self._small else 14
-        py = 4 if self._small else 6
+        content_frame = ttk.Frame(self.admin_instructors_tab)
+        content_frame.pack(fill="both", expand=True)
+        content_frame.rowconfigure(1, weight=1)
+        content_frame.columnconfigure(0, weight=1)
+        pad = 6
+        py = 3
 
         top = ttk.LabelFrame(content_frame, text="Add Instructor",
                              style="Panel.TLabelframe", padding=pad)
-        top.pack(fill="x")
-        fields = [
+        top.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        top.columnconfigure(1, weight=1)
+        for i, (label, var, show) in enumerate([
             ("Full Name", self.instructor_name_var, ""),
             ("Email", self.instructor_email_var, ""),
             ("Department", self.instructor_department_var, ""),
             ("Initial Password", self.instructor_password_var, "*"),
-        ]
-        for i, (label, var, show) in enumerate(fields):
-            ttk.Label(top, text=label).grid(row=i, column=0, sticky="w", pady=py)
-            ttk.Entry(top, textvariable=var, show=show).grid(row=i, column=1, sticky="ew", padx=(8, 0), pady=py)
-        top.columnconfigure(1, weight=1)
-
+        ]):
+            ttk.Label(top, text=label).grid(row=i, column=0, sticky="w", pady=py, padx=(0, 6))
+            ttk.Entry(top, textvariable=var, show=show).grid(row=i, column=1, sticky="ew", pady=py)
         btn_frame = ttk.Frame(top)
         btn_frame.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
         self.instructor_button = ttk.Button(btn_frame, text="Create Instructor", command=self.save_instructor)
         self.instructor_button.pack(side="left", fill="x", expand=True)
-        ttk.Button(btn_frame, text="Refresh", command=self.refresh_instructors).pack(side="left", padx=(6, 0))
+        ttk.Button(btn_frame, text="Refresh", command=self.refresh_instructors).pack(side="left", padx=(4, 0))
 
         table_panel = ttk.LabelFrame(content_frame, text="Instructor Directory",
                                      style="Panel.TLabelframe", padding=pad)
-        table_panel.pack(fill="both", expand=True, pady=(pad, 0))
+        table_panel.grid(row=1, column=0, sticky="nsew")
+        table_panel.rowconfigure(1, weight=1)
+        table_panel.columnconfigure(0, weight=1)
 
-        search_frame = ttk.Frame(table_panel)
-        search_frame.pack(fill="x", pady=(0, 6))
-        ttk.Label(search_frame, text="Search:").pack(side="left")
-        search_entry = ttk.Entry(search_frame, textvariable=self.instructor_search_var)
-        search_entry.pack(side="left", fill="x", expand=True, padx=(5, 5))
-        search_entry.bind("<KeyRelease>", lambda e: self._filter_instructors())
-        ttk.Button(search_frame, text="Clear", command=self._clear_instructor_search).pack(side="left")
+        sf = ttk.Frame(table_panel)
+        sf.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        ttk.Label(sf, text="Search:").pack(side="left")
+        se = ttk.Entry(sf, textvariable=self.instructor_search_var)
+        se.pack(side="left", fill="x", expand=True, padx=(4, 4))
+        se.bind("<KeyRelease>", lambda e: self._filter_instructors())
+        ttk.Button(sf, text="Clear", command=self._clear_instructor_search).pack(side="left")
 
+        tf = ttk.Frame(table_panel)
+        tf.grid(row=1, column=0, sticky="nsew")
+        tf.rowconfigure(0, weight=1)
+        tf.columnconfigure(0, weight=1)
         columns = ("full_name", "email", "department")
-        tree_frame = ttk.Frame(table_panel)
-        tree_frame.pack(fill="both", expand=True)
-        self.instructor_tree = ttk.Treeview(tree_frame, columns=columns, show="headings", height=self._tree_h)
-        tree_scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.instructor_tree.yview)
-        self.instructor_tree.configure(yscrollcommand=tree_scrollbar.set)
+        self.instructor_tree = ttk.Treeview(tf, columns=columns, show="headings", height=self._tree_h)
+        sb = ttk.Scrollbar(tf, orient="vertical", command=self.instructor_tree.yview)
+        self.instructor_tree.configure(yscrollcommand=sb.set)
         for col, title in [("full_name", "Instructor"), ("email", "Email"), ("department", "Department")]:
             self.instructor_tree.heading(col, text=title,
                                          command=lambda c=col: self._sort_treeview(self.instructor_tree, c, False))
             self.instructor_tree.column(col, stretch=True, minwidth=80)
-        self.instructor_tree.pack(side="left", fill="both", expand=True)
-        tree_scrollbar.pack(side="right", fill="y")
+        self.instructor_tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
         self._bind_selectable_tree(self.instructor_tree)
         self.instructor_tree.bind("<Double-1>", lambda _e: self.edit_instructor())
 
-        action_frame = ttk.Frame(table_panel)
-        action_frame.pack(fill="x", pady=(6, 0))
-        ttk.Button(action_frame, text="Edit Selected", command=self.edit_instructor).pack(side="left", padx=(0, 6))
-        ttk.Button(action_frame, text="Delete Selected", command=self.delete_instructor).pack(side="left")
+        af = ttk.Frame(table_panel)
+        af.grid(row=2, column=0, sticky="ew", pady=(4, 0))
+        ttk.Button(af, text="Edit Selected", command=self.edit_instructor).pack(side="left", padx=(0, 4))
+        ttk.Button(af, text="Delete Selected", command=self.delete_instructor).pack(side="left")
 
     def _build_courses_tab(self) -> None:
-        scrollable = ScrollableFrame(self.admin_courses_tab)
-        scrollable.pack(fill="both", expand=True)
-        content_frame = scrollable.scrollable_frame
-        pad = 8 if self._small else 14
-        py = 4 if self._small else 6
+        content_frame = ttk.Frame(self.admin_courses_tab)
+        content_frame.pack(fill="both", expand=True)
+        content_frame.rowconfigure(1, weight=1)
+        content_frame.columnconfigure(0, weight=1)
+        content_frame.columnconfigure(1, weight=1)
+        pad = 6
+        py = 3
 
-        forms = tk.Frame(content_frame, bg=APP_BG)
-        forms.pack(fill="x")
-        forms.columnconfigure(0, weight=1)
-        forms.columnconfigure(1, weight=1)
-
-        course_panel = ttk.LabelFrame(forms, text="Create Course", style="Panel.TLabelframe", padding=pad)
-        course_panel.grid(row=0, column=0, sticky="nsew", padx=(0, pad // 2), pady=(0, pad))
+        # ── top forms row ──────────────────────────────────────────────
+        course_panel = ttk.LabelFrame(content_frame, text="Create Course",
+                                      style="Panel.TLabelframe", padding=pad)
+        course_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 3), pady=(0, 4))
+        course_panel.columnconfigure(1, weight=1)
         for i, (label, var) in enumerate([
             ("Course Code", self.course_code_var),
             ("Course Name", self.course_name_var),
             ("Description", self.course_description_var),
         ]):
-            ttk.Label(course_panel, text=label).grid(row=i, column=0, sticky="w", pady=py)
-            ttk.Entry(course_panel, textvariable=var).grid(row=i, column=1, sticky="ew", padx=(8, 0), pady=py)
-        ttk.Label(course_panel, text="Instructor").grid(row=3, column=0, sticky="w", pady=py)
+            ttk.Label(course_panel, text=label).grid(row=i, column=0, sticky="w", pady=py, padx=(0, 6))
+            ttk.Entry(course_panel, textvariable=var).grid(row=i, column=1, sticky="ew", pady=py)
+        ttk.Label(course_panel, text="Instructor").grid(row=3, column=0, sticky="w", pady=py, padx=(0, 6))
         self.course_instructor_combo = ttk.Combobox(course_panel, textvariable=self.course_instructor_var, state="readonly")
-        self.course_instructor_combo.grid(row=3, column=1, sticky="ew", padx=(8, 0), pady=py)
+        self.course_instructor_combo.grid(row=3, column=1, sticky="ew", pady=py)
         self.course_button = ttk.Button(course_panel, text="Create Course", command=self.save_course)
         self.course_button.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
-        course_panel.columnconfigure(1, weight=1)
 
-        enrollment_panel = ttk.LabelFrame(forms, text="Enroll Student Into Course", style="Panel.TLabelframe", padding=pad)
-        enrollment_panel.grid(row=0, column=1, sticky="nsew", padx=(pad // 2, 0), pady=(0, pad))
-        ttk.Label(enrollment_panel, text="Student").grid(row=0, column=0, sticky="w", pady=py)
+        enrollment_panel = ttk.LabelFrame(content_frame, text="Enroll Student Into Course",
+                                          style="Panel.TLabelframe", padding=pad)
+        enrollment_panel.grid(row=0, column=1, sticky="nsew", padx=(3, 0), pady=(0, 4))
+        enrollment_panel.columnconfigure(1, weight=1)
+        ttk.Label(enrollment_panel, text="Student").grid(row=0, column=0, sticky="w", pady=py, padx=(0, 6))
         self.enrollment_student_combo = ttk.Combobox(enrollment_panel, textvariable=self.enrollment_student_var, state="readonly")
-        self.enrollment_student_combo.grid(row=0, column=1, sticky="ew", padx=(8, 0), pady=py)
-        ttk.Label(enrollment_panel, text="Course").grid(row=1, column=0, sticky="w", pady=py)
+        self.enrollment_student_combo.grid(row=0, column=1, sticky="ew", pady=py)
+        ttk.Label(enrollment_panel, text="Course").grid(row=1, column=0, sticky="w", pady=py, padx=(0, 6))
         self.enrollment_course_combo = ttk.Combobox(enrollment_panel, textvariable=self.enrollment_course_var, state="readonly")
-        self.enrollment_course_combo.grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=py)
+        self.enrollment_course_combo.grid(row=1, column=1, sticky="ew", pady=py)
         self.enrollment_button = ttk.Button(enrollment_panel, text="Enroll Student", command=self.save_enrollment)
         self.enrollment_button.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
-        enrollment_panel.columnconfigure(1, weight=1)
 
-        grids = tk.Frame(content_frame, bg=APP_BG)
-        grids.pack(fill="both", expand=True)
-        grids.columnconfigure(0, weight=1)
-        grids.columnconfigure(1, weight=1)
-
-        # Courses table
-        ctp = ttk.LabelFrame(grids, text="Courses", style="Panel.TLabelframe", padding=pad)
-        ctp.grid(row=0, column=0, sticky="nsew", padx=(0, pad // 2))
-        ctp.columnconfigure(0, weight=1)
+        # ── bottom tables row ──────────────────────────────────────────
+        ctp = ttk.LabelFrame(content_frame, text="Courses", style="Panel.TLabelframe", padding=pad)
+        ctp.grid(row=1, column=0, sticky="nsew", padx=(0, 3))
         ctp.rowconfigure(1, weight=1)
+        ctp.columnconfigure(0, weight=1)
+
         sf = ttk.Frame(ctp)
-        sf.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        sf.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         ttk.Label(sf, text="Search:").pack(side="left")
         se = ttk.Entry(sf, textvariable=self.course_search_var)
-        se.pack(side="left", fill="x", expand=True, padx=(5, 5))
+        se.pack(side="left", fill="x", expand=True, padx=(4, 4))
         se.bind("<KeyRelease>", lambda e: self._filter_courses())
         ttk.Button(sf, text="Clear", command=self._clear_course_search).pack(side="left")
+
         tf = ttk.Frame(ctp)
         tf.grid(row=1, column=0, sticky="nsew")
+        tf.rowconfigure(0, weight=1)
+        tf.columnconfigure(0, weight=1)
         course_columns = ("course_code", "course_name", "instructor_name")
-        self.course_tree = ttk.Treeview(tf, columns=course_columns, show="headings", height=self._tree_h, selectmode="browse")
+        self.course_tree = ttk.Treeview(tf, columns=course_columns, show="headings",
+                                        height=self._tree_h, selectmode="browse")
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.course_tree.yview)
         self.course_tree.configure(yscrollcommand=sb.set)
         for col, title in [("course_code", "Code"), ("course_name", "Course"), ("instructor_name", "Instructor")]:
-            self.course_tree.heading(col, text=title, command=lambda c=col: self._sort_treeview(self.course_tree, c, False))
+            self.course_tree.heading(col, text=title,
+                                     command=lambda c=col: self._sort_treeview(self.course_tree, c, False))
             self.course_tree.column(col, stretch=True, minwidth=60)
-        self.course_tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
+        self.course_tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
         self._bind_selectable_tree(self.course_tree)
         self.course_tree.bind("<Double-1>", lambda _e: self.edit_course())
+
         af = ttk.Frame(ctp)
-        af.grid(row=2, column=0, sticky="ew", pady=(6, 0))
+        af.grid(row=2, column=0, sticky="ew", pady=(4, 0))
         ttk.Button(af, text="Edit", command=self.edit_course).pack(side="left", padx=(0, 4))
         ttk.Button(af, text="Delete", command=self.delete_course).pack(side="left", padx=(0, 4))
         ttk.Button(af, text="View Enrolled", command=self.view_course_enrollments).pack(side="left")
 
-        # Enrollments table
-        etp = ttk.LabelFrame(grids, text="Enrollments", style="Panel.TLabelframe", padding=pad)
-        etp.grid(row=0, column=1, sticky="nsew", padx=(pad // 2, 0))
-        etp.columnconfigure(0, weight=1)
+        etp = ttk.LabelFrame(content_frame, text="Enrollments", style="Panel.TLabelframe", padding=pad)
+        etp.grid(row=1, column=1, sticky="nsew", padx=(3, 0))
         etp.rowconfigure(1, weight=1)
+        etp.columnconfigure(0, weight=1)
+
         sf2 = ttk.Frame(etp)
-        sf2.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        sf2.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         ttk.Label(sf2, text="Search:").pack(side="left")
         se2 = ttk.Entry(sf2, textvariable=self.enrollment_search_var)
-        se2.pack(side="left", fill="x", expand=True, padx=(5, 5))
+        se2.pack(side="left", fill="x", expand=True, padx=(4, 4))
         se2.bind("<KeyRelease>", lambda e: self._filter_enrollments())
         ttk.Button(sf2, text="Clear", command=self._clear_enrollment_search).pack(side="left")
+
         tf2 = ttk.Frame(etp)
         tf2.grid(row=1, column=0, sticky="nsew")
+        tf2.rowconfigure(0, weight=1)
+        tf2.columnconfigure(0, weight=1)
         enrollment_columns = ("student_code", "full_name", "course_code", "course_name")
-        self.enrollment_tree = ttk.Treeview(tf2, columns=enrollment_columns, show="headings", height=self._tree_h, selectmode="browse")
+        self.enrollment_tree = ttk.Treeview(tf2, columns=enrollment_columns, show="headings",
+                                            height=self._tree_h, selectmode="browse")
         sb2 = ttk.Scrollbar(tf2, orient="vertical", command=self.enrollment_tree.yview)
         self.enrollment_tree.configure(yscrollcommand=sb2.set)
-        for col, title in [("student_code", "ID"), ("full_name", "Student"), ("course_code", "Code"), ("course_name", "Course")]:
-            self.enrollment_tree.heading(col, text=title, command=lambda c=col: self._sort_treeview(self.enrollment_tree, c, False))
+        for col, title in [("student_code", "ID"), ("full_name", "Student"),
+                           ("course_code", "Code"), ("course_name", "Course")]:
+            self.enrollment_tree.heading(col, text=title,
+                                         command=lambda c=col: self._sort_treeview(self.enrollment_tree, c, False))
             self.enrollment_tree.column(col, stretch=True, minwidth=60)
-        self.enrollment_tree.pack(side="left", fill="both", expand=True)
-        sb2.pack(side="right", fill="y")
+        self.enrollment_tree.grid(row=0, column=0, sticky="nsew")
+        sb2.grid(row=0, column=1, sticky="ns")
         self._bind_selectable_tree(self.enrollment_tree)
+
         af2 = ttk.Frame(etp)
-        af2.grid(row=2, column=0, sticky="ew", pady=(6, 0))
+        af2.grid(row=2, column=0, sticky="ew", pady=(4, 0))
         ttk.Button(af2, text="Delete Selected", command=self.delete_enrollment).pack(side="left")
 
     def _build_admin_reports_tab(self) -> None:
-        scrollable = ScrollableFrame(self.admin_reports_tab)
-        scrollable.pack(fill="both", expand=True)
-        content_frame = scrollable.scrollable_frame
-        pad = 8 if self._small else 14
-        py = 4 if self._small else 6
+        content_frame = ttk.Frame(self.admin_reports_tab)
+        content_frame.pack(fill="both", expand=True)
+        content_frame.rowconfigure(2, weight=1)
+        content_frame.columnconfigure(0, weight=1)
+        pad = 6
+        py = 3
 
-        controls = ttk.LabelFrame(content_frame, text="Attendance Filters", style="Panel.TLabelframe", padding=pad)
-        controls.pack(fill="x")
+        # ── filters row ────────────────────────────────────────────────
+        controls = ttk.LabelFrame(content_frame, text="Attendance Filters",
+                                  style="Panel.TLabelframe", padding=pad)
+        controls.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         controls.columnconfigure(1, weight=1)
-        controls.columnconfigure(3, weight=1)
-        controls.columnconfigure(5, weight=1)
+        controls.columnconfigure(3, weight=2)
+        controls.columnconfigure(5, weight=2)
 
-        ttk.Label(controls, text="Date").grid(row=0, column=0, sticky="w", pady=py)
-        DateEntry(controls, textvariable=self.admin_report_date_var).grid(row=0, column=1, sticky="w", padx=(8, 14), pady=py)
-        ttk.Label(controls, text="Course").grid(row=0, column=2, sticky="w", pady=py)
+        ttk.Label(controls, text="Date").grid(row=0, column=0, sticky="w", padx=(0, 4), pady=py)
+        DateEntry(controls, textvariable=self.admin_report_date_var).grid(row=0, column=1, sticky="w", padx=(0, 10), pady=py)
+        ttk.Label(controls, text="Course").grid(row=0, column=2, sticky="w", padx=(0, 4), pady=py)
         self.admin_report_course_combo = ttk.Combobox(controls, textvariable=self.admin_report_course_var, state="readonly")
-        self.admin_report_course_combo.grid(row=0, column=3, sticky="ew", padx=(8, 14), pady=py)
-        ttk.Label(controls, text="Instructor").grid(row=0, column=4, sticky="w", pady=py)
+        self.admin_report_course_combo.grid(row=0, column=3, sticky="ew", padx=(0, 10), pady=py)
+        ttk.Label(controls, text="Instructor").grid(row=0, column=4, sticky="w", padx=(0, 4), pady=py)
         self.admin_report_instructor_combo = ttk.Combobox(controls, textvariable=self.admin_report_instructor_var, state="readonly")
-        self.admin_report_instructor_combo.grid(row=0, column=5, sticky="ew", padx=(8, 0), pady=py)
+        self.admin_report_instructor_combo.grid(row=0, column=5, sticky="ew", pady=py)
 
         btn_row = ttk.Frame(controls)
-        btn_row.grid(row=1, column=0, columnspan=6, sticky="ew", pady=(pad, 0))
-        ttk.Button(btn_row, text="Refresh", command=self.refresh_admin_reports).pack(side="left", padx=(0, 6))
-        ttk.Button(btn_row, text="Export CSV", command=self.export_admin_report).pack(side="left", padx=(0, 6))
+        btn_row.grid(row=1, column=0, columnspan=6, sticky="w", pady=(4, 0))
+        ttk.Button(btn_row, text="Refresh", command=self.refresh_admin_reports).pack(side="left", padx=(0, 4))
+        ttk.Button(btn_row, text="Export CSV", command=self.export_admin_report).pack(side="left", padx=(0, 4))
         ttk.Button(btn_row, text="Email Report", command=self.email_admin_report).pack(side="left")
 
-        self._build_card_row(content_frame, [
+        # ── summary cards ──────────────────────────────────────────────
+        cards_frame = ttk.Frame(content_frame)
+        cards_frame.grid(row=1, column=0, sticky="ew", pady=(0, 4))
+        self._build_card_row(cards_frame, [
             ("Students in Scope", self.admin_report_scope_var),
             ("Present Records", self.admin_report_present_var),
             ("Absent Students", self.admin_report_absent_var),
         ])
 
-        content = tk.Frame(content_frame, bg=APP_BG)
-        content.pack(fill="both", expand=True)
-        content.columnconfigure(0, weight=3)
-        content.columnconfigure(1, weight=1)
+        # ── records + absent panels ────────────────────────────────────
+        tables = ttk.Frame(content_frame)
+        tables.grid(row=2, column=0, sticky="nsew")
+        tables.rowconfigure(0, weight=1)
+        tables.columnconfigure(0, weight=3)
+        tables.columnconfigure(1, weight=1)
 
-        records_panel = ttk.LabelFrame(content, text="Attendance Records", style="Panel.TLabelframe", padding=pad)
-        records_panel.grid(row=0, column=0, sticky="nsew", padx=(0, pad // 2))
-        records_panel.columnconfigure(0, weight=1)
+        records_panel = ttk.LabelFrame(tables, text="Attendance Records",
+                                       style="Panel.TLabelframe", padding=pad)
+        records_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 3))
         records_panel.rowconfigure(0, weight=1)
-        columns = ("student_code", "full_name", "course_code", "course_name", "instructor_name", "check_in_time", "status")
+        records_panel.columnconfigure(0, weight=1)
+
         tf = ttk.Frame(records_panel)
         tf.grid(row=0, column=0, sticky="nsew")
+        tf.rowconfigure(0, weight=1)
+        tf.columnconfigure(0, weight=1)
+        columns = ("student_code", "full_name", "course_code", "course_name",
+                   "instructor_name", "check_in_time", "status")
         self.admin_report_tree = ttk.Treeview(tf, columns=columns, show="headings", height=self._tree_h)
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.admin_report_tree.yview)
-        self.admin_report_tree.configure(yscrollcommand=sb.set)
+        hsb = ttk.Scrollbar(tf, orient="horizontal", command=self.admin_report_tree.xview)
+        self.admin_report_tree.configure(yscrollcommand=sb.set, xscrollcommand=hsb.set)
         for col, title in [("student_code", "ID"), ("full_name", "Student"), ("course_code", "C.Code"),
                            ("course_name", "Course"), ("instructor_name", "Instructor"),
                            ("check_in_time", "Time"), ("status", "Status")]:
             self.admin_report_tree.heading(col, text=title)
             self.admin_report_tree.column(col, stretch=True, minwidth=50)
-        self.admin_report_tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
+        self.admin_report_tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+        hsb.grid(row=1, column=0, sticky="ew")
 
-        absent_panel = ttk.LabelFrame(content, text="Absent Students", style="Panel.TLabelframe", padding=pad)
-        absent_panel.grid(row=0, column=1, sticky="nsew", padx=(pad // 2, 0))
+        absent_panel = ttk.LabelFrame(tables, text="Absent Students",
+                                      style="Panel.TLabelframe", padding=pad)
+        absent_panel.grid(row=0, column=1, sticky="nsew", padx=(3, 0))
         absent_panel.rowconfigure(0, weight=1)
         absent_panel.columnconfigure(0, weight=1)
         self.admin_absent_list = tk.Listbox(absent_panel, bg=SURFACE_BG, fg=TEXT_PRIMARY,
                                             relief="flat", font=("Segoe UI", self._font_size))
-        self.admin_absent_list.grid(row=0, column=0, sticky="nsew")
         abs_sb = ttk.Scrollbar(absent_panel, orient="vertical", command=self.admin_absent_list.yview)
         self.admin_absent_list.configure(yscrollcommand=abs_sb.set)
+        self.admin_absent_list.grid(row=0, column=0, sticky="nsew")
         abs_sb.grid(row=0, column=1, sticky="ns")
 
     def _build_admin_settings_tab(self) -> None:
-        scrollable = ScrollableFrame(self.admin_settings_tab)
-        scrollable.pack(fill="both", expand=True)
-        content_frame = scrollable.scrollable_frame
-        pad = 8 if self._small else 14
-        py = 4 if self._small else 6
+        content_frame = ttk.Frame(self.admin_settings_tab)
+        content_frame.pack(fill="both", expand=True)
+        content_frame.rowconfigure(1, weight=1)
+        content_frame.columnconfigure(0, weight=1)
+        pad = 6
+        py = 3
 
+        # ── email settings (top, fixed height) ────────────────────────
         email_panel = ttk.LabelFrame(content_frame, text="Email & Notification Settings",
                                      style="Panel.TLabelframe", padding=pad)
-        email_panel.pack(fill="x")
+        email_panel.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         email_panel.columnconfigure(1, weight=1)
-        for i, (label, var, mask) in enumerate([
+        email_panel.columnconfigure(3, weight=1)
+
+        # Two-column layout for email fields to save vertical space
+        email_fields = [
             ("SMTP Host", self.smtp_host_var, ""),
             ("SMTP Port", self.smtp_port_var, ""),
             ("SMTP Username", self.smtp_username_var, ""),
             ("SMTP Password", self.smtp_password_var, "*"),
             ("Sender Email", self.email_sender_var, ""),
             ("Recipients", self.email_recipients_var, ""),
-        ]):
-            ttk.Label(email_panel, text=label).grid(row=i, column=0, sticky="w", pady=py)
-            ttk.Entry(email_panel, textvariable=var, show=mask).grid(row=i, column=1, sticky="ew", padx=(8, 0), pady=py)
+        ]
+        for i, (label, var, mask) in enumerate(email_fields):
+            col_offset = (i % 2) * 2
+            row = i // 2
+            ttk.Label(email_panel, text=label).grid(row=row, column=col_offset, sticky="w", pady=py, padx=(0 if col_offset == 0 else 12, 4))
+            ttk.Entry(email_panel, textvariable=var, show=mask).grid(row=row, column=col_offset + 1, sticky="ew", pady=py)
         ttk.Checkbutton(email_panel, text="Auto-email daily reports after attendance sessions",
-                        variable=self.auto_email_var).grid(row=6, column=0, columnspan=2, sticky="w", pady=(pad, 0))
+                        variable=self.auto_email_var).grid(row=3, column=0, columnspan=4, sticky="w", pady=(4, 0))
 
-        lower = tk.Frame(content_frame, bg=APP_BG)
-        lower.pack(fill="both", expand=True, pady=(pad, 0))
+        # ── platform controls + password (bottom, fills remaining space)
+        lower = ttk.Frame(content_frame)
+        lower.grid(row=1, column=0, sticky="nsew")
+        lower.rowconfigure(0, weight=1)
         lower.columnconfigure(0, weight=1)
         lower.columnconfigure(1, weight=1)
 
-        controls_panel = ttk.LabelFrame(lower, text="Platform Controls", style="Panel.TLabelframe", padding=pad)
-        controls_panel.grid(row=0, column=0, sticky="nsew", padx=(0, pad // 2))
+        controls_panel = ttk.LabelFrame(lower, text="Platform Controls",
+                                        style="Panel.TLabelframe", padding=pad)
+        controls_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 3))
         controls_panel.columnconfigure(1, weight=1)
-        ttk.Label(controls_panel, text="Default Camera").grid(row=0, column=0, sticky="w", pady=py)
+        ttk.Label(controls_panel, text="Default Camera").grid(row=0, column=0, sticky="w", pady=py, padx=(0, 6))
         self.default_camera_combo = ttk.Combobox(controls_panel, textvariable=self.default_camera_var, state="readonly")
-        self.default_camera_combo.grid(row=0, column=1, sticky="ew", padx=(8, 0), pady=py)
+        self.default_camera_combo.grid(row=0, column=1, sticky="ew", pady=py)
         ttk.Button(controls_panel, text="Refresh Cameras", command=self.refresh_cameras).grid(
             row=1, column=0, columnspan=2, sticky="ew", pady=py)
         ttk.Checkbutton(controls_panel, text="Enable experimental mask-check overlay",
-                        variable=self.mask_detection_var).grid(row=2, column=0, columnspan=2, sticky="w", pady=(py, 0))
-        ttk.Label(controls_panel, text="Face Tolerance (0.0-1.0)").grid(row=3, column=0, sticky="w", pady=(py, 0))
+                        variable=self.mask_detection_var).grid(row=2, column=0, columnspan=2, sticky="w", pady=py)
+        ttk.Label(controls_panel, text="Face Tolerance (0.0–1.0)").grid(row=3, column=0, sticky="w", pady=py, padx=(0, 6))
         ttk.Entry(controls_panel, textvariable=self.face_tolerance_var, width=8).grid(
-            row=3, column=1, sticky="w", padx=(8, 0), pady=(py, 0))
+            row=3, column=1, sticky="w", pady=py)
         ttk.Button(controls_panel, text="Save Settings", command=self.save_settings).grid(
             row=4, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
 
-        password_panel = ttk.LabelFrame(lower, text="Administrator Password", style="Panel.TLabelframe", padding=pad)
-        password_panel.grid(row=0, column=1, sticky="nsew", padx=(pad // 2, 0))
+        password_panel = ttk.LabelFrame(lower, text="Administrator Password",
+                                        style="Panel.TLabelframe", padding=pad)
+        password_panel.grid(row=0, column=1, sticky="nsew", padx=(3, 0))
         password_panel.columnconfigure(1, weight=1)
-        ttk.Label(password_panel, text="Current Password").grid(row=0, column=0, sticky="w", pady=py)
+        ttk.Label(password_panel, text="Current Password").grid(row=0, column=0, sticky="w", pady=py, padx=(0, 6))
         ttk.Entry(password_panel, textvariable=self.admin_current_password_var, show="*").grid(
-            row=0, column=1, sticky="ew", padx=(8, 0), pady=py)
-        ttk.Label(password_panel, text="New Password").grid(row=1, column=0, sticky="w", pady=py)
+            row=0, column=1, sticky="ew", pady=py)
+        ttk.Label(password_panel, text="New Password").grid(row=1, column=0, sticky="w", pady=py, padx=(0, 6))
         ttk.Entry(password_panel, textvariable=self.admin_new_password_var, show="*").grid(
-            row=1, column=1, sticky="ew", padx=(8, 0), pady=py)
+            row=1, column=1, sticky="ew", pady=py)
         ttk.Button(password_panel, text="Update Admin Password", command=self.change_admin_password).grid(
             row=2, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
 
     def _build_instructor_overview_tab(self) -> None:
-        scrollable = ScrollableFrame(self.instructor_overview_tab)
-        scrollable.pack(fill="both", expand=True)
-        content_frame = scrollable.scrollable_frame
-        pad = 8 if self._small else 14
+        content_frame = ttk.Frame(self.instructor_overview_tab)
+        content_frame.pack(fill="both", expand=True)
+        content_frame.rowconfigure(1, weight=1)
+        content_frame.columnconfigure(0, weight=1)
 
-        self._build_card_row(content_frame, [
+        cards_frame = ttk.Frame(content_frame)
+        cards_frame.grid(row=0, column=0, sticky="ew")
+        self._build_card_row(cards_frame, [
             ("My Students", self.instructor_dashboard_students_var),
             ("My Courses", self.instructor_dashboard_courses_var),
             ("Enrollments", self.instructor_dashboard_enrollments_var),
             ("Today's Marks", self.instructor_dashboard_today_var),
         ])
 
-        panel = ttk.LabelFrame(content_frame, text="My Courses", style="Panel.TLabelframe", padding=pad)
-        panel.pack(fill="both", expand=True)
-        panel.columnconfigure(0, weight=1)
+        panel = ttk.LabelFrame(content_frame, text="My Courses",
+                               style="Panel.TLabelframe", padding=6)
+        panel.grid(row=1, column=0, sticky="nsew")
         panel.rowconfigure(0, weight=1)
-        columns = ("course_code", "course_name", "instructor_name")
+        panel.columnconfigure(0, weight=1)
+
         tf = ttk.Frame(panel)
         tf.grid(row=0, column=0, sticky="nsew")
+        tf.rowconfigure(0, weight=1)
+        tf.columnconfigure(0, weight=1)
+        columns = ("course_code", "course_name", "instructor_name")
         self.instructor_course_tree = ttk.Treeview(tf, columns=columns, show="headings", height=self._tree_h)
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.instructor_course_tree.yview)
         self.instructor_course_tree.configure(yscrollcommand=sb.set)
         for col, title in [("course_code", "Code"), ("course_name", "Course"), ("instructor_name", "Instructor")]:
             self.instructor_course_tree.heading(col, text=title)
             self.instructor_course_tree.column(col, stretch=True, minwidth=60)
-        self.instructor_course_tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
+        self.instructor_course_tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
 
     def _build_instructor_attendance_tab(self) -> None:
-        scrollable = ScrollableFrame(self.instructor_attendance_tab)
-        scrollable.pack(fill="both", expand=True)
-        content_frame = scrollable.scrollable_frame
-        pad = 8 if self._small else 14
-        py = 4 if self._small else 6
+        content_frame = ttk.Frame(self.instructor_attendance_tab)
+        content_frame.pack(fill="both", expand=True)
+        content_frame.rowconfigure(1, weight=1)
+        content_frame.columnconfigure(0, weight=1)
+        pad = 6
+        py = 3
 
         controls = ttk.LabelFrame(content_frame, text="Course Attendance Session",
                                   style="Panel.TLabelframe", padding=pad)
-        controls.pack(fill="x")
+        controls.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         controls.columnconfigure(1, weight=2)
         controls.columnconfigure(3, weight=1)
 
-        ttk.Label(controls, text="Course").grid(row=0, column=0, sticky="w", pady=py)
+        ttk.Label(controls, text="Course").grid(row=0, column=0, sticky="w", padx=(0, 4), pady=py)
         self.instructor_attendance_course_combo = ttk.Combobox(
             controls, textvariable=self.instructor_attendance_course_var, state="readonly")
-        self.instructor_attendance_course_combo.grid(row=0, column=1, sticky="ew", padx=(8, 14), pady=py)
+        self.instructor_attendance_course_combo.grid(row=0, column=1, sticky="ew", padx=(0, 10), pady=py)
         self.instructor_attendance_course_combo.bind("<<ComboboxSelected>>", lambda _e: self.refresh_instructor_roster())
-        ttk.Label(controls, text="Camera").grid(row=0, column=2, sticky="w", pady=py)
+        ttk.Label(controls, text="Camera").grid(row=0, column=2, sticky="w", padx=(0, 4), pady=py)
         self.instructor_camera_combo = ttk.Combobox(
             controls, textvariable=self.instructor_attendance_camera_var, state="readonly")
-        self.instructor_camera_combo.grid(row=0, column=3, sticky="ew", padx=(8, 0), pady=py)
+        self.instructor_camera_combo.grid(row=0, column=3, sticky="ew", pady=py)
 
-        ttk.Checkbutton(controls, text="Enable experimental mask-check overlay",
-                        variable=self.mask_detection_var).grid(row=1, column=0, columnspan=3, sticky="w", pady=py)
+        ttk.Checkbutton(controls, text="Enable mask-check overlay",
+                        variable=self.mask_detection_var).grid(row=1, column=0, columnspan=2, sticky="w", pady=py)
         ttk.Button(controls, text="Refresh Cameras", command=self.refresh_cameras).grid(
-            row=1, column=3, sticky="ew", padx=(8, 0), pady=py)
+            row=1, column=2, columnspan=2, sticky="ew", pady=py)
 
         btn_row = ttk.Frame(controls)
-        btn_row.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(pad, 0))
-        ttk.Button(btn_row, text="Start Attendance Session", command=self.start_instructor_attendance).pack(
-            side="left", fill="x", expand=True)
-        ttk.Button(btn_row, text="Refresh View", command=self.refresh_all_views).pack(
-            side="left", padx=(6, 0))
+        btn_row.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        ttk.Button(btn_row, text="Start Attendance Session",
+                   command=self.start_instructor_attendance).pack(side="left", fill="x", expand=True)
+        ttk.Button(btn_row, text="Refresh View",
+                   command=self.refresh_all_views).pack(side="left", padx=(4, 0))
 
-        content = tk.Frame(content_frame, bg=APP_BG)
-        content.pack(fill="both", expand=True, pady=(pad, 0))
-        content.columnconfigure(0, weight=1)
-        content.columnconfigure(1, weight=2)
+        tables = ttk.Frame(content_frame)
+        tables.grid(row=1, column=0, sticky="nsew")
+        tables.rowconfigure(0, weight=1)
+        tables.columnconfigure(0, weight=1)
+        tables.columnconfigure(1, weight=2)
 
-        roster_panel = ttk.LabelFrame(content, text="Course Roster", style="Panel.TLabelframe", padding=pad)
-        roster_panel.grid(row=0, column=0, sticky="nsew", padx=(0, pad // 2))
-        roster_panel.columnconfigure(0, weight=1)
+        roster_panel = ttk.LabelFrame(tables, text="Course Roster",
+                                      style="Panel.TLabelframe", padding=pad)
+        roster_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 3))
         roster_panel.rowconfigure(0, weight=1)
-        roster_columns = ("student_code", "full_name", "department")
+        roster_panel.columnconfigure(0, weight=1)
         tf = ttk.Frame(roster_panel)
         tf.grid(row=0, column=0, sticky="nsew")
-        self.instructor_roster_tree = ttk.Treeview(tf, columns=roster_columns, show="headings", height=self._tree_h)
+        tf.rowconfigure(0, weight=1)
+        tf.columnconfigure(0, weight=1)
+        roster_columns = ("student_code", "full_name", "department")
+        self.instructor_roster_tree = ttk.Treeview(tf, columns=roster_columns,
+                                                   show="headings", height=self._tree_h)
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.instructor_roster_tree.yview)
         self.instructor_roster_tree.configure(yscrollcommand=sb.set)
-        for col, title in [("student_code", "ID"), ("full_name", "Student"), ("department", "Department")]:
+        for col, title in [("student_code", "ID"), ("full_name", "Student"), ("department", "Dept")]:
             self.instructor_roster_tree.heading(col, text=title)
             self.instructor_roster_tree.column(col, stretch=True, minwidth=60)
-        self.instructor_roster_tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
+        self.instructor_roster_tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
 
-        summary_panel = ttk.LabelFrame(content, text="Session Summary", style="Panel.TLabelframe", padding=pad)
-        summary_panel.grid(row=0, column=1, sticky="nsew", padx=(pad // 2, 0))
-        summary_panel.columnconfigure(0, weight=1)
+        summary_panel = ttk.LabelFrame(tables, text="Session Summary",
+                                       style="Panel.TLabelframe", padding=pad)
+        summary_panel.grid(row=0, column=1, sticky="nsew", padx=(3, 0))
         summary_panel.rowconfigure(0, weight=1)
-        self.instructor_summary_text = tk.Text(summary_panel, wrap="word", bg=SURFACE_BG, fg=TEXT_PRIMARY,
-                                               relief="flat", font=("Segoe UI", self._font_size))
+        summary_panel.columnconfigure(0, weight=1)
+        self.instructor_summary_text = tk.Text(summary_panel, wrap="word", bg=SURFACE_BG,
+                                               fg=TEXT_PRIMARY, relief="flat",
+                                               font=("Segoe UI", self._font_size))
         self.instructor_summary_text.grid(row=0, column=0, sticky="nsew")
         self.instructor_summary_text.insert("1.0", "Select a course and start an attendance session.\n")
         self.instructor_summary_text.configure(state="disabled")
 
     def _build_instructor_reports_tab(self) -> None:
-        scrollable = ScrollableFrame(self.instructor_reports_tab)
-        scrollable.pack(fill="both", expand=True)
-        content_frame = scrollable.scrollable_frame
-        pad = 8 if self._small else 14
-        py = 4 if self._small else 6
+        content_frame = ttk.Frame(self.instructor_reports_tab)
+        content_frame.pack(fill="both", expand=True)
+        content_frame.rowconfigure(2, weight=1)
+        content_frame.columnconfigure(0, weight=1)
+        pad = 6
+        py = 3
 
-        controls = ttk.LabelFrame(content_frame, text="Course Reports", style="Panel.TLabelframe", padding=pad)
-        controls.pack(fill="x")
+        controls = ttk.LabelFrame(content_frame, text="Course Reports",
+                                  style="Panel.TLabelframe", padding=pad)
+        controls.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         controls.columnconfigure(1, weight=1)
         controls.columnconfigure(3, weight=2)
 
-        ttk.Label(controls, text="Date").grid(row=0, column=0, sticky="w", pady=py)
-        DateEntry(controls, textvariable=self.instructor_report_date_var).grid(row=0, column=1, sticky="w", padx=(8, 14), pady=py)
-        ttk.Label(controls, text="Course").grid(row=0, column=2, sticky="w", pady=py)
+        ttk.Label(controls, text="Date").grid(row=0, column=0, sticky="w", padx=(0, 4), pady=py)
+        DateEntry(controls, textvariable=self.instructor_report_date_var).grid(row=0, column=1, sticky="w", padx=(0, 10), pady=py)
+        ttk.Label(controls, text="Course").grid(row=0, column=2, sticky="w", padx=(0, 4), pady=py)
         self.instructor_report_course_combo = ttk.Combobox(controls, textvariable=self.instructor_report_course_var, state="readonly")
-        self.instructor_report_course_combo.grid(row=0, column=3, sticky="ew", padx=(8, 0), pady=py)
+        self.instructor_report_course_combo.grid(row=0, column=3, sticky="ew", pady=py)
 
         btn_row = ttk.Frame(controls)
-        btn_row.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(pad, 0))
-        ttk.Button(btn_row, text="Refresh", command=self.refresh_instructor_reports).pack(side="left", padx=(0, 6))
-        ttk.Button(btn_row, text="Export CSV", command=self.export_instructor_report).pack(side="left", padx=(0, 6))
+        btn_row.grid(row=1, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        ttk.Button(btn_row, text="Refresh", command=self.refresh_instructor_reports).pack(side="left", padx=(0, 4))
+        ttk.Button(btn_row, text="Export CSV", command=self.export_instructor_report).pack(side="left", padx=(0, 4))
         ttk.Button(btn_row, text="Email Report", command=self.email_instructor_report).pack(side="left")
 
-        self._build_card_row(content_frame, [
+        cards_frame = ttk.Frame(content_frame)
+        cards_frame.grid(row=1, column=0, sticky="ew", pady=(0, 4))
+        self._build_card_row(cards_frame, [
             ("Students in Scope", self.instructor_report_scope_var),
             ("Present Records", self.instructor_report_present_var),
             ("Absent Students", self.instructor_report_absent_var),
         ])
 
-        content = tk.Frame(content_frame, bg=APP_BG)
-        content.pack(fill="both", expand=True)
-        content.columnconfigure(0, weight=3)
-        content.columnconfigure(1, weight=1)
+        tables = ttk.Frame(content_frame)
+        tables.grid(row=2, column=0, sticky="nsew")
+        tables.rowconfigure(0, weight=1)
+        tables.columnconfigure(0, weight=3)
+        tables.columnconfigure(1, weight=1)
 
-        records_panel = ttk.LabelFrame(content, text="Attendance Records", style="Panel.TLabelframe", padding=pad)
-        records_panel.grid(row=0, column=0, sticky="nsew", padx=(0, pad // 2))
-        records_panel.columnconfigure(0, weight=1)
+        records_panel = ttk.LabelFrame(tables, text="Attendance Records",
+                                       style="Panel.TLabelframe", padding=pad)
+        records_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 3))
         records_panel.rowconfigure(0, weight=1)
-        columns = ("student_code", "full_name", "course_code", "course_name", "check_in_time", "status")
+        records_panel.columnconfigure(0, weight=1)
         tf = ttk.Frame(records_panel)
         tf.grid(row=0, column=0, sticky="nsew")
+        tf.rowconfigure(0, weight=1)
+        tf.columnconfigure(0, weight=1)
+        columns = ("student_code", "full_name", "course_code", "course_name", "check_in_time", "status")
         self.instructor_report_tree = ttk.Treeview(tf, columns=columns, show="headings", height=self._tree_h)
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.instructor_report_tree.yview)
         self.instructor_report_tree.configure(yscrollcommand=sb.set)
@@ -1104,24 +1163,26 @@ class AttendanceApp(tk.Tk):
                            ("course_name", "Course"), ("check_in_time", "Time"), ("status", "Status")]:
             self.instructor_report_tree.heading(col, text=title)
             self.instructor_report_tree.column(col, stretch=True, minwidth=50)
-        self.instructor_report_tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
+        self.instructor_report_tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
 
-        absent_panel = ttk.LabelFrame(content, text="Absent Students", style="Panel.TLabelframe", padding=pad)
-        absent_panel.grid(row=0, column=1, sticky="nsew", padx=(pad // 2, 0))
+        absent_panel = ttk.LabelFrame(tables, text="Absent Students",
+                                      style="Panel.TLabelframe", padding=pad)
+        absent_panel.grid(row=0, column=1, sticky="nsew", padx=(3, 0))
         absent_panel.rowconfigure(0, weight=1)
         absent_panel.columnconfigure(0, weight=1)
         self.instructor_absent_list = tk.Listbox(absent_panel, bg=SURFACE_BG, fg=TEXT_PRIMARY,
                                                  relief="flat", font=("Segoe UI", self._font_size))
-        self.instructor_absent_list.grid(row=0, column=0, sticky="nsew")
         abs_sb = ttk.Scrollbar(absent_panel, orient="vertical", command=self.instructor_absent_list.yview)
         self.instructor_absent_list.configure(yscrollcommand=abs_sb.set)
+        self.instructor_absent_list.grid(row=0, column=0, sticky="nsew")
         abs_sb.grid(row=0, column=1, sticky="ns")
 
     def _build_instructor_profile_tab(self) -> None:
-        scrollable = ScrollableFrame(self.instructor_profile_tab)
-        scrollable.pack(fill="both", expand=True)
-        content_frame = scrollable.scrollable_frame
+        content_frame = ttk.Frame(self.instructor_profile_tab)
+        content_frame.pack(fill="both", expand=True)
+        content_frame.rowconfigure(0, weight=1)
+        content_frame.columnconfigure(0, weight=1)
 
         profile_panel = ttk.LabelFrame(
             content_frame,
@@ -2169,7 +2230,7 @@ class AttendanceApp(tk.Tk):
 
     def _build_card_row(self, parent, cards: list[tuple[str, tk.StringVar]]) -> None:
         row = tk.Frame(parent, bg=APP_BG)
-        row.pack(fill="x", pady=(0, 14))
+        row.pack(fill="x", pady=(0, 6))
         for index, (title, variable) in enumerate(cards):
             card = tk.Frame(
                 row,
@@ -2177,21 +2238,21 @@ class AttendanceApp(tk.Tk):
                 highlightbackground="#D9E3EE",
                 highlightthickness=1,
             )
-            card.pack(side="left", fill="both", expand=True, padx=(0 if index == 0 else 8, 0))
+            card.pack(side="left", fill="both", expand=True, padx=(0 if index == 0 else 4, 0))
             tk.Label(
                 card,
                 text=title,
                 bg=SURFACE_BG,
                 fg=TEXT_MUTED,
                 font=("Segoe UI", self._font_size),
-            ).pack(anchor="w", padx=12, pady=(10, 4))
+            ).pack(anchor="w", padx=10, pady=(6, 2))
             tk.Label(
                 card,
                 textvariable=variable,
                 bg=SURFACE_BG,
                 fg=TEXT_PRIMARY,
-                font=("Segoe UI", 20 if self._small else 24, "bold"),
-            ).pack(anchor="w", padx=12, pady=(0, 10))
+                font=("Segoe UI", 16 if self._small else 20, "bold"),
+            ).pack(anchor="w", padx=10, pady=(0, 6))
 
     def _selected_lookup_id(self, lookup: dict[str, int], selected_value: str) -> int | None:
         return lookup.get(selected_value.strip())
