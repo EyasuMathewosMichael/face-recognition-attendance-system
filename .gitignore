@@ -9,3 +9,5 @@ data/attendance.db
 data/encodings/
 data/face_images/
 exports/*.csv
+dist/
+build/

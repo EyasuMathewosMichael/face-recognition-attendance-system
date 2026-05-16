@@ -1,4 +1,5 @@
 from pathlib import Path
+import sys
 import warnings
 
 try:
@@ -29,12 +30,29 @@ class DependencyUnavailableError(RuntimeError):
     """Raised when required computer-vision libraries are not installed."""
 
 
+def _cascade_path(filename: str) -> str:
+    """Resolve a Haar cascade XML path that works both from source and PyInstaller exe."""
+    # When frozen by PyInstaller, data files land in sys._MEIPASS
+    if getattr(sys, "frozen", False):
+        base = Path(sys._MEIPASS) / "cv2" / "data"
+        candidate = base / filename
+        if candidate.exists():
+            return str(candidate)
+        # Fallback: search recursively under _MEIPASS
+        for found in Path(sys._MEIPASS).rglob(filename):
+            return str(found)
+    # Running from source — use cv2's own data directory
+    if cv2 is not None:
+        return str(Path(cv2.data.haarcascades) / filename)
+    return filename
+
+
 class FaceEngine:
     def __init__(self):
         self.smile_detector = None
         if cv2 is not None:
-            smile_path = Path(cv2.data.haarcascades) / "haarcascade_smile.xml"
-            self.smile_detector = cv2.CascadeClassifier(str(smile_path))
+            smile_path = _cascade_path("haarcascade_smile.xml")
+            self.smile_detector = cv2.CascadeClassifier(smile_path)
 
     def ensure_available(self) -> None:
         missing = []
@@ -111,8 +129,13 @@ class FaceEngine:
             )
 
         detector = cv2.CascadeClassifier(
-            str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml")
+            _cascade_path("haarcascade_frontalface_default.xml")
         )
+        if detector.empty():
+            raise RuntimeError(
+                "Face detection model not found. "
+                "Ensure haarcascade_frontalface_default.xml is bundled with the application."
+            )
         camera = self._open_camera(camera_index)
         if not camera.isOpened():
             raise RuntimeError(f"Could not access camera {camera_index}.")

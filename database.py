@@ -492,6 +492,15 @@ class DatabaseManager:
         attendance_date = attendance_date or date.today()
         date_value = attendance_date.strftime(DATE_FORMAT)
         check_in_time = datetime.now().strftime(TIME_FORMAT)
+        # Verify the student is enrolled in this course
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id FROM enrollments WHERE student_id = %s AND course_id = %s AND deleted = 0",
+                    (student_id, course_id),
+                )
+                if cur.fetchone() is None:
+                    return False  # not enrolled — silently skip
         try:
             with self._connect() as conn:
                 with conn.cursor() as cur:
@@ -506,6 +515,12 @@ class DatabaseManager:
         except psycopg2.errors.UniqueViolation:
             return False
         return True
+
+    def delete_attendance_record(self, record_id: int) -> None:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM attendance_records WHERE id = %s", (record_id,))
+            conn.commit()
 
     def get_attendance_records(self, attendance_date: str | None = None, course_id: int | None = None, instructor_id: int | None = None) -> list[AttendanceRecord]:
         query = """

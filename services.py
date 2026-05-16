@@ -175,6 +175,26 @@ class AttendanceService:
 
         try:
             encoding = self.face_engine.encode_image(captured_image)
+
+            # ── duplicate face check ──────────────────────────────────
+            existing_students = self.database.list_students()
+            for existing in existing_students:
+                existing_enc_path = Path(existing.encoding_path)
+                if not existing_enc_path.exists():
+                    continue
+                existing_enc = self.face_engine.load_encoding(existing_enc_path)
+                tolerance = float(self.get_app_settings().face_recognition_tolerance)
+                import numpy as _np
+                distance = _np.linalg.norm(encoding - existing_enc)
+                if distance <= tolerance:
+                    image_path.unlink(missing_ok=True)
+                    raise ValueError(
+                        f"This face is already registered under student "
+                        f"'{existing.full_name}' (ID: {existing.student_code}). "
+                        f"Each student can only be registered once."
+                    )
+            # ─────────────────────────────────────────────────────────
+
             self.face_engine.save_encoding(encoding_path, encoding)
             return self.database.add_student(
                 student_code=student_code,
@@ -447,6 +467,9 @@ class AttendanceService:
         instructor_id: int | None = None,
     ):
         return self.database.get_attendance_records(attendance_date, course_id, instructor_id)
+
+    def delete_attendance_record(self, record_id: int) -> None:
+        self.database.delete_attendance_record(record_id)
 
     def get_daily_summary(
         self,

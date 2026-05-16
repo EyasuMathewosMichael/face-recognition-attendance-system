@@ -189,14 +189,14 @@ class AttendanceApp(tk.Tk):
         )
         self.style.configure("TLabel", background=APP_BG, foreground=TEXT_PRIMARY, font=("Segoe UI", fs))
         self.style.configure("Muted.TLabel", background=APP_BG, foreground=TEXT_MUTED)
-        row_h = 24 if self._small else 28
+        row_h = 20 if self._small else 22
         self.style.configure("Treeview", rowheight=row_h, font=("Segoe UI", fs), fieldbackground=SURFACE_BG, background=SURFACE_BG)
         self.style.configure("Treeview.Heading", font=("Segoe UI", fs, "bold"))
         self.style.configure("TNotebook", background=APP_BG, borderwidth=0)
-        tab_pad = (10, 7) if self._small else (16, 10)
+        tab_pad = (8, 5) if self._small else (12, 7)
         self.style.configure("TNotebook.Tab", padding=tab_pad, font=("Segoe UI", fs, "bold"))
-        self.style.configure("TEntry", padding=4 if self._small else 6)
-        self.style.configure("TCombobox", padding=4)
+        self.style.configure("TEntry", padding=3)
+        self.style.configure("TCombobox", padding=3)
 
     def _create_variables(self) -> None:
         today_value = date.today().strftime(DATE_FORMAT)
@@ -278,6 +278,15 @@ class AttendanceApp(tk.Tk):
         self.instructor_report_present_var = tk.StringVar(value="0")
         self.instructor_report_absent_var = tk.StringVar(value="0")
 
+        # Edit mode indicator labels (improvement #2)
+        self.student_edit_label_var = tk.StringVar(value="")
+        self.instructor_edit_label_var = tk.StringVar(value="")
+        self.course_edit_label_var = tk.StringVar(value="")
+
+        # Date range "to" variables for reports (improvement #4 / #9)
+        self.admin_report_date_to_var = tk.StringVar(value=today_value)
+        self.instructor_report_date_to_var = tk.StringVar(value=today_value)
+
     def _clear_window(self) -> None:
         for widget in self.winfo_children():
             widget.destroy()
@@ -290,7 +299,7 @@ class AttendanceApp(tk.Tk):
         self.state("normal")
 
         shell = tk.Frame(self, bg=APP_BG)
-        shell.pack(fill="both", expand=True, padx=28, pady=28)
+        shell.pack(fill="both", expand=True, padx=20, pady=20)
 
         brand = tk.Frame(shell, bg=HEADER_BG)
         brand.pack(side="left", fill="both", expand=True, padx=(0, 18))
@@ -300,9 +309,9 @@ class AttendanceApp(tk.Tk):
             text="Professional Attendance Platform",
             bg=HEADER_BG,
             fg="white",
-            font=("Segoe UI", 18 if self._small else 22, "bold"),
+            font=("Segoe UI", 16 if self._small else 18, "bold"),
             anchor="w",
-        ).pack(fill="x", padx=20, pady=(24, 8))
+        ).pack(fill="x", padx=16, pady=(18, 6))
         tk.Label(
             brand,
             text=(
@@ -312,11 +321,11 @@ class AttendanceApp(tk.Tk):
             ),
             bg=HEADER_BG,
             fg="#CBD5E1",
-            font=("Segoe UI", 10 if self._small else 12),
+            font=("Segoe UI", 9 if self._small else 10),
             justify="left",
             anchor="w",
-        ).pack(fill="x", padx=20)
-        tk.Frame(brand, bg=HEADER_ACCENT, height=3).pack(fill="x", padx=20, pady=(16, 16))
+        ).pack(fill="x", padx=16)
+        tk.Frame(brand, bg=HEADER_ACCENT, height=2).pack(fill="x", padx=16, pady=(10, 10))
 
         for item in (
             "Role-based login for administrators and instructors",
@@ -329,9 +338,9 @@ class AttendanceApp(tk.Tk):
                 text=f"• {item}",
                 bg=HEADER_BG,
                 fg="#E2E8F0",
-                font=("Segoe UI", 10 if self._small else 11),
+                font=("Segoe UI", 9 if self._small else 10),
                 anchor="w",
-            ).pack(fill="x", padx=20, pady=4)
+            ).pack(fill="x", padx=16, pady=2)
 
         card = tk.Frame(
             shell,
@@ -346,20 +355,20 @@ class AttendanceApp(tk.Tk):
             text="Sign In",
             bg=SURFACE_BG,
             fg=TEXT_PRIMARY,
-            font=("Segoe UI", 20, "bold"),
-        ).pack(anchor="w", padx=28, pady=(28, 8))
+            font=("Segoe UI", 15, "bold"),
+        ).pack(anchor="w", padx=20, pady=(18, 4))
         tk.Label(
             card,
             text="Choose your role and continue to the dashboard.",
             bg=SURFACE_BG,
             fg=TEXT_MUTED,
-            font=("Segoe UI", 11),
-        ).pack(anchor="w", padx=28, pady=(0, 18))
+            font=("Segoe UI", 9),
+        ).pack(anchor="w", padx=20, pady=(0, 12))
 
         form = tk.Frame(card, bg=SURFACE_BG)
-        form.pack(fill="x", padx=28)
+        form.pack(fill="x", padx=20)
 
-        ttk.Label(form, text="Role", style="Muted.TLabel").grid(row=0, column=0, sticky="w", pady=6)
+        ttk.Label(form, text="Role", style="Muted.TLabel").grid(row=0, column=0, sticky="w", pady=3)
         role_combo = ttk.Combobox(
             form,
             textvariable=self.role_var,
@@ -367,16 +376,16 @@ class AttendanceApp(tk.Tk):
             state="readonly",
             width=28,
         )
-        role_combo.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        role_combo.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         role_combo.bind("<<ComboboxSelected>>", lambda _event: self._update_login_role())
 
-        ttk.Label(form, textvariable=self.login_identity_label_var, style="Muted.TLabel").grid(row=2, column=0, sticky="w", pady=6)
+        ttk.Label(form, textvariable=self.login_identity_label_var, style="Muted.TLabel").grid(row=2, column=0, sticky="w", pady=3)
         identity_entry = ttk.Entry(form, textvariable=self.login_identity_var, width=32)
-        identity_entry.grid(row=3, column=0, sticky="ew", pady=(0, 12))
+        identity_entry.grid(row=3, column=0, sticky="ew", pady=(0, 8))
 
-        ttk.Label(form, text="Password", style="Muted.TLabel").grid(row=4, column=0, sticky="w", pady=6)
+        ttk.Label(form, text="Password", style="Muted.TLabel").grid(row=4, column=0, sticky="w", pady=3)
         password_entry = ttk.Entry(form, textvariable=self.login_password_var, show="*", width=32)
-        password_entry.grid(row=5, column=0, sticky="ew", pady=(0, 10))
+        password_entry.grid(row=5, column=0, sticky="ew", pady=(0, 6))
         password_entry.bind("<Return>", lambda _event: self.login())
 
         tk.Label(
@@ -384,24 +393,24 @@ class AttendanceApp(tk.Tk):
             textvariable=self.login_message_var,
             bg=SURFACE_BG,
             fg="#B91C1C",
-            font=("Segoe UI", 10),
+            font=("Segoe UI", 9),
             justify="left",
-            wraplength=320,
-        ).grid(row=6, column=0, sticky="w", pady=(0, 14))
+            wraplength=300,
+        ).grid(row=6, column=0, sticky="w", pady=(0, 10))
 
         button_row = tk.Frame(card, bg=SURFACE_BG)
-        button_row.pack(fill="x", padx=28, pady=(6, 0))
+        button_row.pack(fill="x", padx=20, pady=(4, 0))
         ttk.Button(button_row, text="Exit", command=self.destroy).pack(side="right")
-        ttk.Button(button_row, text="Open Dashboard", command=self.login).pack(side="right", padx=(0, 10))
+        ttk.Button(button_row, text="Open Dashboard", command=self.login).pack(side="right", padx=(0, 8))
 
         self.login_hint_label = tk.Label(
             card,
             text="Admin demo: admin / admin123",
             bg=SURFACE_BG,
             fg=TEXT_MUTED,
-            font=("Segoe UI", 10),
+            font=("Segoe UI", 9),
         )
-        self.login_hint_label.pack(anchor="w", padx=28, pady=(20, 0))
+        self.login_hint_label.pack(anchor="w", padx=20, pady=(12, 0))
 
         form.columnconfigure(0, weight=1)
         self._update_login_role()
@@ -462,46 +471,50 @@ class AttendanceApp(tk.Tk):
         self.geometry(f"{self._win_w}x{self._win_h}")
         self.state("zoomed")
 
-        header = tk.Frame(self, bg=HEADER_BG, height=70 if self._small else 88)
+        header = tk.Frame(self, bg=HEADER_BG, height=52 if self._small else 60)
         header.pack(fill="x")
         title_frame = tk.Frame(header, bg=HEADER_BG)
-        title_frame.pack(side="left", fill="y", padx=16, pady=10)
+        title_frame.pack(side="left", fill="y", padx=14, pady=8)
         tk.Label(
             title_frame,
             text="Professional Attendance Platform",
             bg=HEADER_BG,
             fg="white",
-            font=("Segoe UI", 16 if self._small else 20, "bold"),
+            font=("Segoe UI", 13 if self._small else 16, "bold"),
         ).pack(anchor="w")
         tk.Label(
             title_frame,
             text="Administrator Workspace" if self.session and self.session.role == "admin" else "Instructor Workspace",
             bg=HEADER_BG,
             fg="#C7D2FE",
-            font=("Segoe UI", 9 if self._small else 11),
+            font=("Segoe UI", 8 if self._small else 9),
         ).pack(anchor="w")
 
         right_header = tk.Frame(header, bg=HEADER_BG)
-        right_header.pack(side="right", padx=24, pady=18)
+        right_header.pack(side="right", padx=16, pady=12)
         tk.Label(
             right_header,
             text=self.session.display_name if self.session else "",
             bg=HEADER_BG,
             fg="white",
-            font=("Segoe UI", 11, "bold"),
-        ).pack(side="left", padx=(0, 16))
+            font=("Segoe UI", 10, "bold"),
+        ).pack(side="left", padx=(0, 12))
         ttk.Button(right_header, text="Switch Account", command=self.logout).pack(side="left")
 
-        content = ttk.Frame(self, padding=(6, 6, 6, 4))
+        content = ttk.Frame(self, padding=(4, 4, 4, 2))
         content.pack(fill="both", expand=True)
 
         self.main_notebook = ttk.Notebook(content)
         self.main_notebook.pack(fill="both", expand=True)
         self.main_notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
+        # Global keyboard shortcuts
+        self.bind("<Escape>", self._on_escape)
 
         if self.session and self.session.role == "admin":
+            self.title(f"Attendance Platform — Admin: {self.session.display_name}")
             self._build_admin_workspace()
         else:
+            self.title(f"Attendance Platform — {self.session.display_name if self.session else ''}")
             self._build_instructor_workspace()
 
         status_bar = ttk.Label(
@@ -576,22 +589,47 @@ class AttendanceApp(tk.Tk):
         )
         panel = ttk.LabelFrame(
             content_frame,
-            text="Operations Snapshot",
+            text="Today's Attendance by Course",
             style="Panel.TLabelframe",
-            padding=8,
+            padding=6,
         )
         panel.pack(fill="both", expand=True)
         panel.rowconfigure(0, weight=1)
         panel.columnconfigure(0, weight=1)
-        self.admin_overview_text = tk.Text(
-            panel,
-            wrap="word",
-            bg=SURFACE_BG,
-            fg=TEXT_PRIMARY,
-            relief="flat",
-            font=("Segoe UI", self._font_size),
+        snap_tf = ttk.Frame(panel)
+        snap_tf.grid(row=0, column=0, sticky="nsew")
+        snap_tf.rowconfigure(0, weight=1)
+        snap_tf.columnconfigure(0, weight=1)
+        self.admin_snapshot_tree = ttk.Treeview(
+            snap_tf,
+            columns=("course_code", "course_name", "instructor", "present", "absent", "total"),
+            show="headings",
+            height=self._tree_h,
         )
-        self.admin_overview_text.pack(fill="both", expand=True)
+        snap_sb = ttk.Scrollbar(snap_tf, orient="vertical", command=self.admin_snapshot_tree.yview)
+        self.admin_snapshot_tree.configure(yscrollcommand=snap_sb.set)
+        for col, title, w, stretch, anchor in [
+            ("course_code", "Code",       90,  False, "center"),
+            ("course_name", "Course",     160, True,  "w"),
+            ("instructor",  "Instructor", 160, True,  "w"),
+            ("present",     "Present",    75,  False, "center"),
+            ("absent",      "Absent",     75,  False, "center"),
+            ("total",       "Enrolled",   75,  False, "center"),
+        ]:
+            self.admin_snapshot_tree.heading(col, text=title)
+            self.admin_snapshot_tree.column(col, width=w, minwidth=60, stretch=stretch, anchor=anchor)
+        self.admin_snapshot_tree.grid(row=0, column=0, sticky="nsew")
+        snap_sb.grid(row=0, column=1, sticky="ns")
+
+        # Workflow guide below the table
+        self.admin_workflow_label = tk.Label(
+            panel,
+            text="Workflow: 1. Create instructors  →  2. Create courses  →  3. Register students  →  4. Enroll students  →  5. Run attendance",
+            bg=SURFACE_BG, fg=TEXT_MUTED,
+            font=("Segoe UI", self._font_size),
+            anchor="w",
+        )
+        self.admin_workflow_label.grid(row=1, column=0, sticky="ew", pady=(6, 0))
 
     def _build_students_tab(self) -> None:
         content_frame = ttk.Frame(self.admin_students_tab)
@@ -623,7 +661,13 @@ class AttendanceApp(tk.Tk):
         ttk.Button(top, text="Refresh Cameras", command=self.refresh_cameras).grid(
             row=1, column=2, columnspan=2, sticky="ew", pady=py)
         self.student_button = ttk.Button(top, text="Capture Face & Register", command=self.save_student)
-        self.student_button.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(pad, 0))
+        self.student_button.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(pad, 0))
+        self.student_cancel_button = ttk.Button(top, text="Cancel Edit", command=self._clear_student_form)
+        self.student_cancel_button.grid(row=4, column=3, sticky="ew", pady=(pad, 0), padx=(4, 0))
+        self.student_cancel_button.grid_remove()
+        tk.Label(top, textvariable=self.student_edit_label_var, bg=SURFACE_BG,
+                 fg="#B45309", font=("Segoe UI", self._font_size, "italic")).grid(
+            row=5, column=0, columnspan=4, sticky="w", pady=(2, 0))
 
         table_panel = ttk.LabelFrame(content_frame, text="Registered Students",
                                      style="Panel.TLabelframe", padding=pad)
@@ -667,7 +711,8 @@ class AttendanceApp(tk.Tk):
         af = ttk.Frame(table_panel)
         af.grid(row=2, column=0, sticky="ew", pady=(4, 0))
         ttk.Button(af, text="Edit Selected", command=self.edit_student).pack(side="left", padx=(0, 4))
-        ttk.Button(af, text="Delete Selected", command=self.delete_student).pack(side="left")
+        ttk.Button(af, text="Delete Selected", command=self.delete_student).pack(side="left", padx=(0, 4))
+        ttk.Button(af, text="View History", command=self.view_student_history).pack(side="left")
 
     def _build_instructors_tab(self) -> None:
         content_frame = ttk.Frame(self.admin_instructors_tab)
@@ -693,7 +738,13 @@ class AttendanceApp(tk.Tk):
         btn_frame.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
         self.instructor_button = ttk.Button(btn_frame, text="Create Instructor", command=self.save_instructor)
         self.instructor_button.pack(side="left", fill="x", expand=True)
+        self.instructor_cancel_button = ttk.Button(btn_frame, text="Cancel Edit", command=self._clear_instructor_form)
+        self.instructor_cancel_button.pack(side="left", padx=(4, 0))
+        self.instructor_cancel_button.pack_forget()
         ttk.Button(btn_frame, text="Refresh", command=self.refresh_instructors).pack(side="left", padx=(4, 0))
+        tk.Label(top, textvariable=self.instructor_edit_label_var, bg=SURFACE_BG,
+                 fg="#B45309", font=("Segoe UI", self._font_size, "italic")).grid(
+            row=5, column=0, columnspan=2, sticky="w", pady=(2, 0))
 
         table_panel = ttk.LabelFrame(content_frame, text="Instructor Directory",
                                      style="Panel.TLabelframe", padding=pad)
@@ -730,7 +781,6 @@ class AttendanceApp(tk.Tk):
         af.grid(row=2, column=0, sticky="ew", pady=(4, 0))
         ttk.Button(af, text="Edit Selected", command=self.edit_instructor).pack(side="left", padx=(0, 4))
         ttk.Button(af, text="Delete Selected", command=self.delete_instructor).pack(side="left")
-
     def _build_courses_tab(self) -> None:
         content_frame = ttk.Frame(self.admin_courses_tab)
         content_frame.pack(fill="both", expand=True)
@@ -757,6 +807,12 @@ class AttendanceApp(tk.Tk):
         self.course_instructor_combo.grid(row=3, column=1, sticky="ew", pady=py)
         self.course_button = ttk.Button(course_panel, text="Create Course", command=self.save_course)
         self.course_button.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
+        self.course_cancel_button = ttk.Button(course_panel, text="Cancel Edit", command=self._clear_course_form)
+        self.course_cancel_button.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(2, 0))
+        self.course_cancel_button.grid_remove()
+        tk.Label(course_panel, textvariable=self.course_edit_label_var, bg=SURFACE_BG,
+                 fg="#B45309", font=("Segoe UI", self._font_size, "italic")).grid(
+            row=6, column=0, columnspan=2, sticky="w", pady=(2, 0))
 
         enrollment_panel = ttk.LabelFrame(content_frame, text="Enroll Student Into Course",
                                           style="Panel.TLabelframe", padding=pad)
@@ -770,6 +826,12 @@ class AttendanceApp(tk.Tk):
         self.enrollment_course_combo.grid(row=1, column=1, sticky="ew", pady=py)
         self.enrollment_button = ttk.Button(enrollment_panel, text="Enroll Student", command=self.save_enrollment)
         self.enrollment_button.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
+        ttk.Button(enrollment_panel, text="View Enrolled for Course",
+                   command=self.view_enrolled_for_selected_course).grid(
+            row=3, column=0, columnspan=2, sticky="ew", pady=(2, 0))
+        ttk.Button(enrollment_panel, text="View Enrolled for Course",
+                   command=self.view_enrolled_for_selected_course).grid(
+            row=3, column=0, columnspan=2, sticky="ew", pady=(4, 0))
 
         # ── bottom tables row ──────────────────────────────────────────
         ctp = ttk.LabelFrame(content_frame, text="Courses", style="Panel.TLabelframe", padding=pad)
@@ -860,14 +922,16 @@ class AttendanceApp(tk.Tk):
         controls.columnconfigure(3, weight=2)
         controls.columnconfigure(5, weight=2)
 
-        ttk.Label(controls, text="Date").grid(row=0, column=0, sticky="w", padx=(0, 4), pady=py)
-        DateEntry(controls, textvariable=self.admin_report_date_var).grid(row=0, column=1, sticky="w", padx=(0, 10), pady=py)
-        ttk.Label(controls, text="Course").grid(row=0, column=2, sticky="w", padx=(0, 4), pady=py)
+        ttk.Label(controls, text="From").grid(row=0, column=0, sticky="w", padx=(0, 4), pady=py)
+        DateEntry(controls, textvariable=self.admin_report_date_var).grid(row=0, column=1, sticky="w", padx=(0, 4), pady=py)
+        ttk.Label(controls, text="To").grid(row=0, column=2, sticky="w", padx=(0, 4), pady=py)
+        DateEntry(controls, textvariable=self.admin_report_date_to_var).grid(row=0, column=3, sticky="w", padx=(0, 10), pady=py)
+        ttk.Label(controls, text="Course").grid(row=0, column=4, sticky="w", padx=(0, 4), pady=py)
         self.admin_report_course_combo = ttk.Combobox(controls, textvariable=self.admin_report_course_var, state="readonly")
-        self.admin_report_course_combo.grid(row=0, column=3, sticky="ew", padx=(0, 10), pady=py)
-        ttk.Label(controls, text="Instructor").grid(row=0, column=4, sticky="w", padx=(0, 4), pady=py)
+        self.admin_report_course_combo.grid(row=0, column=5, sticky="ew", padx=(0, 10), pady=py)
+        ttk.Label(controls, text="Instructor").grid(row=0, column=6, sticky="w", padx=(0, 4), pady=py)
         self.admin_report_instructor_combo = ttk.Combobox(controls, textvariable=self.admin_report_instructor_var, state="readonly")
-        self.admin_report_instructor_combo.grid(row=0, column=5, sticky="ew", pady=py)
+        self.admin_report_instructor_combo.grid(row=0, column=7, sticky="ew", pady=py)
 
         btn_row = ttk.Frame(controls)
         btn_row.grid(row=1, column=0, columnspan=6, sticky="w", pady=(4, 0))
@@ -889,7 +953,7 @@ class AttendanceApp(tk.Tk):
         tables.grid(row=2, column=0, sticky="nsew")
         tables.rowconfigure(0, weight=1)
         tables.columnconfigure(0, weight=3)
-        tables.columnconfigure(1, weight=1)
+        tables.columnconfigure(1, weight=3)
 
         records_panel = ttk.LabelFrame(tables, text="Attendance Records",
                                        style="Panel.TLabelframe", padding=pad)
@@ -915,18 +979,42 @@ class AttendanceApp(tk.Tk):
         self.admin_report_tree.grid(row=0, column=0, sticky="nsew")
         sb.grid(row=0, column=1, sticky="ns")
         hsb.grid(row=1, column=0, sticky="ew")
+        self._bind_selectable_tree(self.admin_report_tree)
+        rec_af = ttk.Frame(records_panel)
+        rec_af.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        ttk.Button(rec_af, text="Delete Selected Record",
+                   command=self.delete_attendance_record).pack(side="left")
 
         absent_panel = ttk.LabelFrame(tables, text="Absent Students",
                                       style="Panel.TLabelframe", padding=pad)
         absent_panel.grid(row=0, column=1, sticky="nsew", padx=(3, 0))
-        absent_panel.rowconfigure(0, weight=1)
+        absent_panel.rowconfigure(1, weight=1)
         absent_panel.columnconfigure(0, weight=1)
-        self.admin_absent_list = tk.Listbox(absent_panel, bg=SURFACE_BG, fg=TEXT_PRIMARY,
-                                            relief="flat", font=("Segoe UI", self._font_size))
-        abs_sb = ttk.Scrollbar(absent_panel, orient="vertical", command=self.admin_absent_list.yview)
+        self.admin_absent_count_var = tk.StringVar(value="0 absent")
+        tk.Label(absent_panel, textvariable=self.admin_absent_count_var,
+                 bg=SURFACE_BG, fg=TEXT_MUTED,
+                 font=("Segoe UI", self._font_size)).grid(row=0, column=0, sticky="w", pady=(0, 4))
+        abs_tf = ttk.Frame(absent_panel)
+        abs_tf.grid(row=1, column=0, sticky="nsew")
+        abs_tf.rowconfigure(0, weight=1)
+        abs_tf.columnconfigure(0, weight=1)
+        self.admin_absent_list = ttk.Treeview(
+            abs_tf,
+            columns=("student_code", "full_name"),
+            show="headings",
+            height=self._tree_h,
+            selectmode="browse",
+        )
+        self.admin_absent_list.heading("student_code", text="Student ID")
+        self.admin_absent_list.heading("full_name", text="Full Name")
+        self.admin_absent_list.column("student_code", stretch=True, minwidth=80, anchor="center")
+        self.admin_absent_list.column("full_name", stretch=True, minwidth=100, anchor="w")
+        abs_sb = ttk.Scrollbar(abs_tf, orient="vertical", command=self.admin_absent_list.yview)
         self.admin_absent_list.configure(yscrollcommand=abs_sb.set)
         self.admin_absent_list.grid(row=0, column=0, sticky="nsew")
         abs_sb.grid(row=0, column=1, sticky="ns")
+        ttk.Button(absent_panel, text="Export Absent CSV",
+                   command=self.export_admin_absent_report).grid(row=2, column=0, sticky="ew", pady=(4, 0))
 
     def _build_admin_settings_tab(self) -> None:
         content_frame = ttk.Frame(self.admin_settings_tab)
@@ -1031,6 +1119,12 @@ class AttendanceApp(tk.Tk):
             self.instructor_course_tree.column(col, stretch=True, minwidth=60)
         self.instructor_course_tree.grid(row=0, column=0, sticky="nsew")
         sb.grid(row=0, column=1, sticky="ns")
+        self._bind_selectable_tree(self.instructor_course_tree)
+
+        ov_af = ttk.Frame(panel)
+        ov_af.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        ttk.Button(ov_af, text="Start Attendance", command=self._overview_start_attendance).pack(side="left", padx=(0, 4))
+        ttk.Button(ov_af, text="View Enrolled", command=self._overview_view_enrolled).pack(side="left")
 
     def _build_instructor_attendance_tab(self) -> None:
         content_frame = ttk.Frame(self.instructor_attendance_tab)
@@ -1071,8 +1165,8 @@ class AttendanceApp(tk.Tk):
         tables = ttk.Frame(content_frame)
         tables.grid(row=1, column=0, sticky="nsew")
         tables.rowconfigure(0, weight=1)
-        tables.columnconfigure(0, weight=1)
-        tables.columnconfigure(1, weight=2)
+        tables.columnconfigure(0, weight=2)
+        tables.columnconfigure(1, weight=1)
 
         roster_panel = ttk.LabelFrame(tables, text="Course Roster",
                                       style="Panel.TLabelframe", padding=pad)
@@ -1093,18 +1187,42 @@ class AttendanceApp(tk.Tk):
             self.instructor_roster_tree.column(col, stretch=True, minwidth=60)
         self.instructor_roster_tree.grid(row=0, column=0, sticky="nsew")
         sb.grid(row=0, column=1, sticky="ns")
+        self._bind_selectable_tree(self.instructor_roster_tree)
+
+        roster_af = ttk.Frame(roster_panel)
+        roster_af.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        ttk.Button(roster_af, text="Mark Selected Present",
+                   command=self.mark_student_present_manually).pack(side="left")
 
         summary_panel = ttk.LabelFrame(tables, text="Session Summary",
                                        style="Panel.TLabelframe", padding=pad)
         summary_panel.grid(row=0, column=1, sticky="nsew", padx=(3, 0))
         summary_panel.rowconfigure(0, weight=1)
         summary_panel.columnconfigure(0, weight=1)
-        self.instructor_summary_text = tk.Text(summary_panel, wrap="word", bg=SURFACE_BG,
-                                               fg=TEXT_PRIMARY, relief="flat",
-                                               font=("Segoe UI", self._font_size))
-        self.instructor_summary_text.grid(row=0, column=0, sticky="nsew")
-        self.instructor_summary_text.insert("1.0", "Select a course and start an attendance session.\n")
-        self.instructor_summary_text.configure(state="disabled")
+        sum_tf = ttk.Frame(summary_panel)
+        sum_tf.grid(row=0, column=0, sticky="nsew")
+        sum_tf.rowconfigure(0, weight=1)
+        sum_tf.columnconfigure(0, weight=1)
+        self.instructor_summary_tree = ttk.Treeview(
+            sum_tf,
+            columns=("student_code", "full_name", "course_code", "status", "mask"),
+            show="headings",
+            height=self._tree_h,
+        )
+        sum_sb = ttk.Scrollbar(sum_tf, orient="vertical", command=self.instructor_summary_tree.yview)
+        self.instructor_summary_tree.configure(yscrollcommand=sum_sb.set)
+        for col, title, w in [
+            ("student_code", "ID", 70),
+            ("full_name", "Student", 140),
+            ("course_code", "Course", 70),
+            ("status", "Status", 90),
+            ("mask", "Mask", 70),
+        ]:
+            self.instructor_summary_tree.heading(col, text=title)
+            self.instructor_summary_tree.column(col, width=w, minwidth=50, stretch=(col == "full_name"))
+        self.instructor_summary_tree.insert("", "end", values=("—", "Select a course and start a session.", "", "", ""))
+        self.instructor_summary_tree.grid(row=0, column=0, sticky="nsew")
+        sum_sb.grid(row=0, column=1, sticky="ns")
 
     def _build_instructor_reports_tab(self) -> None:
         content_frame = ttk.Frame(self.instructor_reports_tab)
@@ -1118,16 +1236,19 @@ class AttendanceApp(tk.Tk):
                                   style="Panel.TLabelframe", padding=pad)
         controls.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         controls.columnconfigure(1, weight=1)
-        controls.columnconfigure(3, weight=2)
+        controls.columnconfigure(3, weight=1)
+        controls.columnconfigure(5, weight=2)
 
-        ttk.Label(controls, text="Date").grid(row=0, column=0, sticky="w", padx=(0, 4), pady=py)
-        DateEntry(controls, textvariable=self.instructor_report_date_var).grid(row=0, column=1, sticky="w", padx=(0, 10), pady=py)
-        ttk.Label(controls, text="Course").grid(row=0, column=2, sticky="w", padx=(0, 4), pady=py)
+        ttk.Label(controls, text="From").grid(row=0, column=0, sticky="w", padx=(0, 4), pady=py)
+        DateEntry(controls, textvariable=self.instructor_report_date_var).grid(row=0, column=1, sticky="w", padx=(0, 4), pady=py)
+        ttk.Label(controls, text="To").grid(row=0, column=2, sticky="w", padx=(0, 4), pady=py)
+        DateEntry(controls, textvariable=self.instructor_report_date_to_var).grid(row=0, column=3, sticky="w", padx=(0, 10), pady=py)
+        ttk.Label(controls, text="Course").grid(row=0, column=4, sticky="w", padx=(0, 4), pady=py)
         self.instructor_report_course_combo = ttk.Combobox(controls, textvariable=self.instructor_report_course_var, state="readonly")
-        self.instructor_report_course_combo.grid(row=0, column=3, sticky="ew", pady=py)
+        self.instructor_report_course_combo.grid(row=0, column=5, sticky="ew", pady=py)
 
         btn_row = ttk.Frame(controls)
-        btn_row.grid(row=1, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        btn_row.grid(row=1, column=0, columnspan=6, sticky="w", pady=(4, 0))
         ttk.Button(btn_row, text="Refresh", command=self.refresh_instructor_reports).pack(side="left", padx=(0, 4))
         ttk.Button(btn_row, text="Export CSV", command=self.export_instructor_report).pack(side="left", padx=(0, 4))
         ttk.Button(btn_row, text="Email Report", command=self.email_instructor_report).pack(side="left")
@@ -1144,7 +1265,7 @@ class AttendanceApp(tk.Tk):
         tables.grid(row=2, column=0, sticky="nsew")
         tables.rowconfigure(0, weight=1)
         tables.columnconfigure(0, weight=3)
-        tables.columnconfigure(1, weight=1)
+        tables.columnconfigure(1, weight=3)
 
         records_panel = ttk.LabelFrame(tables, text="Attendance Records",
                                        style="Panel.TLabelframe", padding=pad)
@@ -1169,14 +1290,33 @@ class AttendanceApp(tk.Tk):
         absent_panel = ttk.LabelFrame(tables, text="Absent Students",
                                       style="Panel.TLabelframe", padding=pad)
         absent_panel.grid(row=0, column=1, sticky="nsew", padx=(3, 0))
-        absent_panel.rowconfigure(0, weight=1)
+        absent_panel.rowconfigure(1, weight=1)
         absent_panel.columnconfigure(0, weight=1)
-        self.instructor_absent_list = tk.Listbox(absent_panel, bg=SURFACE_BG, fg=TEXT_PRIMARY,
-                                                 relief="flat", font=("Segoe UI", self._font_size))
-        abs_sb = ttk.Scrollbar(absent_panel, orient="vertical", command=self.instructor_absent_list.yview)
+        self.instructor_absent_count_var = tk.StringVar(value="0 absent")
+        tk.Label(absent_panel, textvariable=self.instructor_absent_count_var,
+                 bg=SURFACE_BG, fg=TEXT_MUTED,
+                 font=("Segoe UI", self._font_size)).grid(row=0, column=0, sticky="w", pady=(0, 4))
+        abs_tf2 = ttk.Frame(absent_panel)
+        abs_tf2.grid(row=1, column=0, sticky="nsew")
+        abs_tf2.rowconfigure(0, weight=1)
+        abs_tf2.columnconfigure(0, weight=1)
+        self.instructor_absent_list = ttk.Treeview(
+            abs_tf2,
+            columns=("student_code", "full_name"),
+            show="headings",
+            height=self._tree_h,
+            selectmode="browse",
+        )
+        self.instructor_absent_list.heading("student_code", text="Student ID")
+        self.instructor_absent_list.heading("full_name", text="Full Name")
+        self.instructor_absent_list.column("student_code", stretch=True, minwidth=80, anchor="center")
+        self.instructor_absent_list.column("full_name", stretch=True, minwidth=100, anchor="w")
+        abs_sb = ttk.Scrollbar(abs_tf2, orient="vertical", command=self.instructor_absent_list.yview)
         self.instructor_absent_list.configure(yscrollcommand=abs_sb.set)
         self.instructor_absent_list.grid(row=0, column=0, sticky="nsew")
         abs_sb.grid(row=0, column=1, sticky="ns")
+        ttk.Button(absent_panel, text="Export Absent CSV",
+                   command=self.export_instructor_absent_report).grid(row=2, column=0, sticky="ew", pady=(4, 0))
 
     def _build_instructor_profile_tab(self) -> None:
         content_frame = ttk.Frame(self.instructor_profile_tab)
@@ -1188,7 +1328,7 @@ class AttendanceApp(tk.Tk):
             content_frame,
             text="Instructor Profile",
             style="Panel.TLabelframe",
-            padding=18,
+            padding=8,
         )
         profile_panel.pack(fill="x")
         name = self.current_instructor.full_name if self.current_instructor else self.session.display_name
@@ -1198,32 +1338,32 @@ class AttendanceApp(tk.Tk):
         self.profile_name_var = tk.StringVar(value=name)
         self.profile_department_var = tk.StringVar(value=department)
 
-        ttk.Label(profile_panel, text="Full Name").grid(row=0, column=0, sticky="w", pady=6)
-        ttk.Entry(profile_panel, textvariable=self.profile_name_var, width=34).grid(row=0, column=1, sticky="ew", padx=(10, 0), pady=6)
-        ttk.Label(profile_panel, text="Email").grid(row=1, column=0, sticky="w", pady=6)
-        tk.Label(profile_panel, text=email, bg=APP_BG, fg=TEXT_MUTED, font=("Segoe UI", 10)).grid(row=1, column=1, sticky="w", padx=(10, 0), pady=6)
-        ttk.Label(profile_panel, text="Department").grid(row=2, column=0, sticky="w", pady=6)
-        ttk.Entry(profile_panel, textvariable=self.profile_department_var, width=34).grid(row=2, column=1, sticky="ew", padx=(10, 0), pady=6)
-        ttk.Button(profile_panel, text="Save Profile", command=self.save_instructor_profile).grid(row=3, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        ttk.Label(profile_panel, text="Full Name").grid(row=0, column=0, sticky="w", pady=3)
+        ttk.Entry(profile_panel, textvariable=self.profile_name_var, width=34).grid(row=0, column=1, sticky="ew", padx=(8, 0), pady=3)
+        ttk.Label(profile_panel, text="Email").grid(row=1, column=0, sticky="w", pady=3)
+        tk.Label(profile_panel, text=email, bg=APP_BG, fg=TEXT_MUTED, font=("Segoe UI", 10)).grid(row=1, column=1, sticky="w", padx=(8, 0), pady=3)
+        ttk.Label(profile_panel, text="Department").grid(row=2, column=0, sticky="w", pady=3)
+        ttk.Entry(profile_panel, textvariable=self.profile_department_var, width=34).grid(row=2, column=1, sticky="ew", padx=(8, 0), pady=3)
+        ttk.Button(profile_panel, text="Save Profile", command=self.save_instructor_profile).grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         profile_panel.columnconfigure(1, weight=1)
 
         password_panel = ttk.LabelFrame(
             content_frame,
             text="Change Password",
             style="Panel.TLabelframe",
-            padding=18,
+            padding=8,
         )
-        password_panel.pack(fill="x", pady=(16, 0))
-        ttk.Label(password_panel, text="Current Password").grid(row=0, column=0, sticky="w", pady=6)
+        password_panel.pack(fill="x", pady=(8, 0))
+        ttk.Label(password_panel, text="Current Password").grid(row=0, column=0, sticky="w", pady=3)
         ttk.Entry(password_panel, textvariable=self.instructor_current_password_var, show="*", width=30).grid(
-            row=0, column=1, sticky="ew", padx=(10, 0), pady=6
+            row=0, column=1, sticky="ew", padx=(8, 0), pady=3
         )
-        ttk.Label(password_panel, text="New Password").grid(row=1, column=0, sticky="w", pady=6)
+        ttk.Label(password_panel, text="New Password").grid(row=1, column=0, sticky="w", pady=3)
         ttk.Entry(password_panel, textvariable=self.instructor_new_password_var, show="*", width=30).grid(
-            row=1, column=1, sticky="ew", padx=(10, 0), pady=6
+            row=1, column=1, sticky="ew", padx=(8, 0), pady=3
         )
         ttk.Button(password_panel, text="Update Password", command=self.change_instructor_password).grid(
-            row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0)
+            row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0)
         )
         password_panel.columnconfigure(1, weight=1)
 
@@ -1235,30 +1375,27 @@ class AttendanceApp(tk.Tk):
         self.dashboard_enrollments_var.set(str(stats.total_enrollments))
         self.dashboard_today_var.set(str(stats.total_attendance_today))
 
-        self.admin_overview_text.configure(state="normal")
-        self.admin_overview_text.delete("1.0", "end")
-        self.admin_overview_text.insert(
-            "1.0",
-            "\n".join(
-                [
-                    "Platform Summary",
-                    "",
-                    f"Students registered: {stats.total_students}",
-                    f"Instructors active: {stats.total_instructors}",
-                    f"Courses configured: {stats.total_courses}",
-                    f"Enrollments recorded: {stats.total_enrollments}",
-                    f"Attendance marks today: {stats.total_attendance_today}",
-                    "",
-                    "Recommended workflow:",
-                    "1. Create instructors",
-                    "2. Create courses and assign each course to an instructor",
-                    "3. Register students and capture face data",
-                    "4. Enroll students into the right courses",
-                    "5. Let instructors run course-specific attendance",
-                ],
-            ),
-        )
-        self.admin_overview_text.configure(state="disabled")
+        # Populate per-course today's attendance snapshot
+        for item in self.admin_snapshot_tree.get_children():
+            self.admin_snapshot_tree.delete(item)
+        today = date.today().strftime(DATE_FORMAT)
+        courses = self.service.list_courses()
+        if not courses:
+            self.admin_snapshot_tree.insert("", "end", values=("—", "No courses configured yet.", "", "", "", ""))
+        else:
+            for course in courses:
+                summary = self.service.get_daily_summary(today, course.id, None)
+                enrolled = summary.total_students
+                present = len({r.student_id for r in summary.records})
+                absent = max(enrolled - present, 0)
+                self.admin_snapshot_tree.insert("", "end", values=(
+                    course.course_code,
+                    course.course_name,
+                    course.instructor_name,
+                    present,
+                    absent,
+                    enrolled,
+                ))
 
     def refresh_students(self) -> None:
         students = self.service.list_students()
@@ -1428,24 +1565,33 @@ class AttendanceApp(tk.Tk):
         self,
         summary: DailySummary,
         tree: ttk.Treeview,
-        absent_list: tk.Listbox,
+        absent_list: ttk.Treeview,
         scope_var: tk.StringVar,
         present_var: tk.StringVar,
         absent_var: tk.StringVar,
+        absent_count_var: tk.StringVar | None = None,
     ) -> None:
         for item in tree.get_children():
             tree.delete(item)
-        absent_list.delete(0, "end")
+        for item in absent_list.get_children():
+            absent_list.delete(item)
 
         for record in summary.records:
             values = [record.student_code, record.full_name, record.course_code, record.course_name]
             if "instructor_name" in tree["columns"]:
                 values.append(record.instructor_name)
             values.extend([record.check_in_time, record.status])
-            tree.insert("", "end", values=tuple(values))
+            tree.insert("", "end", iid=str(record.id), values=tuple(values))
 
-        for student in summary.absentees:
-            absent_list.insert("end", f"{student.full_name} ({student.student_code})")
+        if summary.absentees:
+            for student in summary.absentees:
+                absent_list.insert("", "end", values=(student.student_code, student.full_name))
+        else:
+            absent_list.insert("", "end", values=("—", "No absences recorded."))
+
+        count = len(summary.absentees)
+        if absent_count_var is not None:
+            absent_count_var.set(f"{count} absent student{'s' if count != 1 else ''}")
 
         scope_var.set(str(summary.total_students))
         present_var.set(str(summary.present_count))
@@ -1453,14 +1599,15 @@ class AttendanceApp(tk.Tk):
 
     def refresh_admin_reports(self) -> None:
         try:
-            attendance_date = self._validate_date(self.admin_report_date_var.get())
+            date_from = self._validate_date(self.admin_report_date_var.get())
+            date_to = self._validate_date(self.admin_report_date_to_var.get())
         except ValueError:
             messagebox.showerror("Invalid Date", "Use the date format YYYY-MM-DD for reports.")
             return
 
         course_id = self._selected_lookup_id(self.course_lookup, self.admin_report_course_var.get())
         instructor_id = self._selected_lookup_id(self.instructor_lookup, self.admin_report_instructor_var.get())
-        summary = self.service.get_daily_summary(attendance_date, course_id, instructor_id)
+        summary = self._date_range_summaries(date_from, date_to, course_id, instructor_id)
         self._populate_report_widgets(
             summary,
             self.admin_report_tree,
@@ -1468,8 +1615,10 @@ class AttendanceApp(tk.Tk):
             self.admin_report_scope_var,
             self.admin_report_present_var,
             self.admin_report_absent_var,
+            self.admin_absent_count_var,
         )
-        self.set_status(f"Loaded admin report for {attendance_date}.")
+        label = date_from if date_from == date_to else f"{date_from} – {date_to}"
+        self.set_status(f"Loaded admin report for {label}.")
 
     def refresh_instructor_dashboard(self) -> None:
         if self.session is None or self.session.user_id is None:
@@ -1494,6 +1643,7 @@ class AttendanceApp(tk.Tk):
             self.instructor_course_tree.insert(
                 "",
                 "end",
+                iid=str(course.id),
                 values=(course.course_code, course.course_name, course.instructor_name),
             )
 
@@ -1527,7 +1677,8 @@ class AttendanceApp(tk.Tk):
         if self.session is None or self.session.user_id is None:
             return
         try:
-            attendance_date = self._validate_date(self.instructor_report_date_var.get())
+            date_from = self._validate_date(self.instructor_report_date_var.get())
+            date_to = self._validate_date(self.instructor_report_date_to_var.get())
         except ValueError:
             messagebox.showerror("Invalid Date", "Use the date format YYYY-MM-DD for reports.")
             return
@@ -1535,7 +1686,7 @@ class AttendanceApp(tk.Tk):
         course_id = self._selected_lookup_id(
             self.my_course_lookup, self.instructor_report_course_var.get()
         )
-        summary = self.service.get_daily_summary(attendance_date, course_id, self.session.user_id)
+        summary = self._date_range_summaries(date_from, date_to, course_id, self.session.user_id)
         self._populate_report_widgets(
             summary,
             self.instructor_report_tree,
@@ -1543,8 +1694,10 @@ class AttendanceApp(tk.Tk):
             self.instructor_report_scope_var,
             self.instructor_report_present_var,
             self.instructor_report_absent_var,
+            self.instructor_absent_count_var,
         )
-        self.set_status(f"Loaded instructor report for {attendance_date}.")
+        label = date_from if date_from == date_to else f"{date_from} – {date_to}"
+        self.set_status(f"Loaded instructor report for {label}.")
 
     def save_student(self) -> None:
         if self.editing_student_id is not None:
@@ -1604,6 +1757,8 @@ class AttendanceApp(tk.Tk):
         self.student_department_var.set("")
         self.student_email_var.set("")
         self.editing_student_id = None
+        self.student_edit_label_var.set("")
+        self.student_cancel_button.grid_remove()
         self.student_button.config(text="Capture Face & Register", command=self.save_student)
 
     def edit_student(self) -> None:
@@ -1626,6 +1781,8 @@ class AttendanceApp(tk.Tk):
         # Change button to Update mode
         self.student_button.config(text="Update Student", command=self.save_student)
         self.editing_student_id = student.id
+        self.student_edit_label_var.set(f"Editing: {student.full_name}")
+        self.student_cancel_button.grid()
         self.set_status(f"Editing student {student.full_name}.")
 
     def delete_student(self) -> None:
@@ -1746,6 +1903,8 @@ class AttendanceApp(tk.Tk):
         self.instructor_department_var.set("")
         self.instructor_password_var.set(DEFAULT_INSTRUCTOR_PASSWORD)
         self.editing_instructor_id = None
+        self.instructor_edit_label_var.set("")
+        self.instructor_cancel_button.pack_forget()
         self.instructor_button.config(text="Create Instructor", command=self.save_instructor)
 
     def create_course(self) -> None:
@@ -1819,6 +1978,8 @@ class AttendanceApp(tk.Tk):
         self.course_name_var.set("")
         self.course_description_var.set("")
         self.editing_course_id = None
+        self.course_edit_label_var.set("")
+        self.course_cancel_button.grid_remove()
         self.course_button.config(text="Create Course", command=self.save_course)
 
     def edit_instructor(self) -> None:
@@ -1840,6 +2001,8 @@ class AttendanceApp(tk.Tk):
         # Change button to Update mode
         self.instructor_button.config(text="Update Instructor", command=self.save_instructor)
         self.editing_instructor_id = instructor.id
+        self.instructor_edit_label_var.set(f"Editing: {instructor.full_name}")
+        self.instructor_cancel_button.pack(side="left", padx=(4, 0))
         self.set_status(f"Editing instructor {instructor.full_name}.")
 
     def delete_instructor(self) -> None:
@@ -1883,6 +2046,8 @@ class AttendanceApp(tk.Tk):
         # Change button to Update mode
         self.course_button.config(text="Update Course", command=self.save_course)
         self.editing_course_id = course.id
+        self.course_edit_label_var.set(f"Editing: {course.course_name}")
+        self.course_cancel_button.grid()
         self.set_status(f"Editing course {course.course_name}.")
 
     def delete_course(self) -> None:
@@ -1951,10 +2116,9 @@ class AttendanceApp(tk.Tk):
             return
 
         self.set_status("Camera opening — face the camera, press Q when done.")
-        self.instructor_summary_text.configure(state="normal")
-        self.instructor_summary_text.delete("1.0", "end")
-        self.instructor_summary_text.insert("1.0", "Attendance session running — camera window is open…\n")
-        self.instructor_summary_text.configure(state="disabled")
+        for item in self.instructor_summary_tree.get_children():
+            self.instructor_summary_tree.delete(item)
+        self.instructor_summary_tree.insert("", "end", values=("…", "Session running — camera is open.", "", "", ""))
 
         cam_id = self._selected_lookup_id(self.camera_lookup, self.instructor_attendance_camera_var.get())
         mask_on = self.mask_detection_var.get()
@@ -1977,27 +2141,16 @@ class AttendanceApp(tk.Tk):
         threading.Thread(target=_run, daemon=True).start()
 
     def _on_attendance_done(self, outcomes, course_id, instructor_id, today, auto_email, error) -> None:
+        for item in self.instructor_summary_tree.get_children():
+            self.instructor_summary_tree.delete(item)
+
         if error:
             messagebox.showerror("Attendance Error", str(error))
             self.set_status("Attendance session did not complete.")
-            self.instructor_summary_text.configure(state="normal")
-            self.instructor_summary_text.delete("1.0", "end")
-            self.instructor_summary_text.insert("1.0", f"Session failed: {error}\n")
-            self.instructor_summary_text.configure(state="disabled")
+            self.instructor_summary_tree.insert("", "end", values=("—", f"Session failed: {error}", "", "", ""))
             return
 
-        if not outcomes:
-            summary_text = "No enrolled students were recognized in this course session."
-        else:
-            lines = []
-            for outcome in outcomes:
-                state = "Marked present" if outcome.created else "Already marked today"
-                lines.append(
-                    f"{outcome.student.full_name} ({outcome.student.student_code}) | "
-                    f"{outcome.course.course_code} | {state} | {outcome.mask_status}"
-                )
-            summary_text = "\n".join(lines)
-
+        email_note = ""
         if auto_email:
             try:
                 recipients = self.service.send_attendance_report_email(
@@ -2005,14 +2158,25 @@ class AttendanceApp(tk.Tk):
                     course_id=course_id,
                     instructor_id=instructor_id,
                 )
-                summary_text += "\n\nEmail sent to: " + ", ".join(recipients)
+                email_note = "Email sent to: " + ", ".join(recipients)
             except Exception as exc:
-                summary_text += f"\n\nAutomatic email failed: {exc}"
+                email_note = f"Auto-email failed: {exc}"
 
-        self.instructor_summary_text.configure(state="normal")
-        self.instructor_summary_text.delete("1.0", "end")
-        self.instructor_summary_text.insert("1.0", summary_text + "\n")
-        self.instructor_summary_text.configure(state="disabled")
+        if not outcomes:
+            self.instructor_summary_tree.insert("", "end", values=("—", "No enrolled students were recognized.", "", "", ""))
+        else:
+            for outcome in outcomes:
+                status = "Present" if outcome.created else "Already marked"
+                self.instructor_summary_tree.insert("", "end", values=(
+                    outcome.student.student_code,
+                    outcome.student.full_name,
+                    outcome.course.course_code,
+                    status,
+                    outcome.mask_status,
+                ))
+
+        if email_note:
+            self.instructor_summary_tree.insert("", "end", values=("", email_note, "", "", ""))
 
         self.refresh_instructor_dashboard()
         self.refresh_instructor_reports()
@@ -2091,12 +2255,17 @@ class AttendanceApp(tk.Tk):
 
     def export_admin_report(self) -> None:
         try:
-            attendance_date, course_id, instructor_id, course = self._current_admin_report_filters()
+            date_from = self._validate_date(self.admin_report_date_var.get())
+            date_to = self._validate_date(self.admin_report_date_to_var.get())
+            course_id = self._selected_lookup_id(self.course_lookup, self.admin_report_course_var.get())
+            instructor_id = self._selected_lookup_id(self.instructor_lookup, self.admin_report_instructor_var.get())
+            course = self.service.database.get_course(course_id) if course_id else None
         except ValueError:
             messagebox.showerror("Invalid Date", "Use the date format YYYY-MM-DD before exporting.")
             return
 
-        default_path = self.service.default_export_path(attendance_date, course)
+        label = date_from if date_from == date_to else f"{date_from}_to_{date_to}"
+        default_path = self.service.default_export_path(label, course)
         file_path = filedialog.asksaveasfilename(
             defaultextension=".csv",
             filetypes=[("CSV Files", "*.csv")],
@@ -2107,9 +2276,15 @@ class AttendanceApp(tk.Tk):
         if not file_path:
             return
 
-        self.service.export_attendance_csv(
-            Path(file_path), attendance_date, course_id, instructor_id
-        )
+        summary = self._date_range_summaries(date_from, date_to, course_id, instructor_id)
+        import csv as _csv
+        with open(file_path, "w", newline="", encoding="utf-8") as f:
+            w = _csv.writer(f)
+            w.writerow(["Student ID", "Student Name", "Course Code", "Course Name",
+                        "Instructor", "Attendance Date", "Check-in Time", "Status"])
+            for r in summary.records:
+                w.writerow([r.student_code, r.full_name, r.course_code, r.course_name,
+                            r.instructor_name, r.attendance_date, r.check_in_time, r.status])
         self.set_status("Admin report exported successfully.")
 
     def email_admin_report(self) -> None:
@@ -2136,13 +2311,16 @@ class AttendanceApp(tk.Tk):
         if self.session is None or self.session.user_id is None:
             return
         try:
-            attendance_date, course_id = self._current_instructor_report_filters()
+            date_from = self._validate_date(self.instructor_report_date_var.get())
+            date_to = self._validate_date(self.instructor_report_date_to_var.get())
+            course_id = self._selected_lookup_id(self.my_course_lookup, self.instructor_report_course_var.get())
+            course = self.service.database.get_course(course_id) if course_id else None
         except ValueError:
             messagebox.showerror("Invalid Date", "Use the date format YYYY-MM-DD before exporting.")
             return
 
-        course = self.service.database.get_course(course_id) if course_id else None
-        default_path = self.service.default_export_path(attendance_date, course)
+        label = date_from if date_from == date_to else f"{date_from}_to_{date_to}"
+        default_path = self.service.default_export_path(label, course)
         file_path = filedialog.asksaveasfilename(
             defaultextension=".csv",
             filetypes=[("CSV Files", "*.csv")],
@@ -2153,12 +2331,15 @@ class AttendanceApp(tk.Tk):
         if not file_path:
             return
 
-        self.service.export_attendance_csv(
-            Path(file_path),
-            attendance_date,
-            course_id,
-            self.session.user_id,
-        )
+        summary = self._date_range_summaries(date_from, date_to, course_id, self.session.user_id)
+        import csv as _csv
+        with open(file_path, "w", newline="", encoding="utf-8") as f:
+            w = _csv.writer(f)
+            w.writerow(["Student ID", "Student Name", "Course Code", "Course Name",
+                        "Attendance Date", "Check-in Time", "Status"])
+            for r in summary.records:
+                w.writerow([r.student_code, r.full_name, r.course_code, r.course_name,
+                            r.attendance_date, r.check_in_time, r.status])
         self.set_status("Instructor report exported successfully.")
 
     def email_instructor_report(self) -> None:
@@ -2230,7 +2411,7 @@ class AttendanceApp(tk.Tk):
 
     def _build_card_row(self, parent, cards: list[tuple[str, tk.StringVar]]) -> None:
         row = tk.Frame(parent, bg=APP_BG)
-        row.pack(fill="x", pady=(0, 6))
+        row.pack(fill="x", pady=(0, 4))
         for index, (title, variable) in enumerate(cards):
             card = tk.Frame(
                 row,
@@ -2238,21 +2419,21 @@ class AttendanceApp(tk.Tk):
                 highlightbackground="#D9E3EE",
                 highlightthickness=1,
             )
-            card.pack(side="left", fill="both", expand=True, padx=(0 if index == 0 else 4, 0))
+            card.pack(side="left", fill="both", expand=True, padx=(0 if index == 0 else 3, 0))
             tk.Label(
                 card,
                 text=title,
                 bg=SURFACE_BG,
                 fg=TEXT_MUTED,
                 font=("Segoe UI", self._font_size),
-            ).pack(anchor="w", padx=10, pady=(6, 2))
+            ).pack(anchor="w", padx=8, pady=(4, 1))
             tk.Label(
                 card,
                 textvariable=variable,
                 bg=SURFACE_BG,
                 fg=TEXT_PRIMARY,
-                font=("Segoe UI", 16 if self._small else 20, "bold"),
-            ).pack(anchor="w", padx=10, pady=(0, 6))
+                font=("Segoe UI", 13 if self._small else 15, "bold"),
+            ).pack(anchor="w", padx=8, pady=(0, 4))
 
     def _selected_lookup_id(self, lookup: dict[str, int], selected_value: str) -> int | None:
         return lookup.get(selected_value.strip())
@@ -2271,6 +2452,21 @@ class AttendanceApp(tk.Tk):
     def set_status(self, message: str) -> None:
         self.status_var.set(message)
         self.update_idletasks()
+
+    def _on_escape(self, _event=None) -> None:
+        """Cancel whichever edit mode is currently active."""
+        if self.session is None:
+            return
+        if self.session.role == "admin":
+            if self.editing_student_id is not None:
+                self._clear_student_form()
+                self.set_status("Student edit cancelled.")
+            elif self.editing_instructor_id is not None:
+                self._clear_instructor_form()
+                self.set_status("Instructor edit cancelled.")
+            elif self.editing_course_id is not None:
+                self._clear_course_form()
+                self.set_status("Course edit cancelled.")
 
     def view_course_enrollments(self) -> None:
         """Show a popup listing all students enrolled in the selected course."""
@@ -2338,6 +2534,310 @@ class AttendanceApp(tk.Tk):
         except Exception as exc:
             messagebox.showerror("Profile Error", str(exc))
 
+    # ------------------------------------------------------------------ new methods
+
+    def _date_range_summaries(
+        self,
+        date_from: str,
+        date_to: str,
+        course_id: int | None,
+        instructor_id: int | None,
+    ) -> DailySummary:
+        """Merge daily summaries across a date range into one combined summary."""
+        from datetime import timedelta
+        d_from = datetime.strptime(date_from, DATE_FORMAT).date()
+        d_to = datetime.strptime(date_to, DATE_FORMAT).date()
+        if d_from > d_to:
+            d_from, d_to = d_to, d_from
+        all_records = []
+        absentee_ids: set[int] = set()
+        absentees = []
+        total_students = 0
+        current = d_from
+        while current <= d_to:
+            s = self.service.get_daily_summary(current.strftime(DATE_FORMAT), course_id, instructor_id)
+            all_records.extend(s.records)
+            total_students = max(total_students, s.total_students)
+            for st in s.absentees:
+                if st.id not in absentee_ids:
+                    absentee_ids.add(st.id)
+                    absentees.append(st)
+            current += timedelta(days=1)
+        unique_present = len({r.student_id for r in all_records})
+        label = date_from if date_from == date_to else f"{date_from} – {date_to}"
+        return DailySummary(
+            attendance_date=label,
+            total_students=total_students,
+            present_count=len(all_records),
+            absent_count=max(total_students - unique_present, 0),
+            records=all_records,
+            absentees=absentees,
+        )
+
+    def view_student_history(self) -> None:
+        """Show a popup with all attendance records for the selected student."""
+        selected = self._get_selected_tree_item(self.student_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select a student row first.")
+            return
+        student = self.service.get_student(int(selected))
+        if student is None:
+            return
+        records = [r for r in self.service.get_attendance_records() if r.student_id == student.id]
+
+        # Compute per-course attendance percentage
+        from collections import defaultdict
+        course_days: dict[str, set[str]] = defaultdict(set)
+        course_present: dict[str, set[str]] = defaultdict(set)
+        for r in records:
+            course_days[r.course_code].add(r.attendance_date)
+            if r.status == "Present":
+                course_present[r.course_code].add(r.attendance_date)
+        total_days = len({r.attendance_date for r in records})
+        present_days = len({r.attendance_date for r in records if r.status == "Present"})
+        pct = f"{present_days}/{total_days} days present" if total_days else "No records"
+
+        win = tk.Toplevel(self)
+        win.title(f"Attendance History — {student.full_name} ({student.student_code})")
+        win.geometry("680x440")
+        win.configure(bg=SURFACE_BG)
+
+        hdr = ttk.Frame(win)
+        hdr.pack(fill="x", padx=12, pady=(10, 4))
+        ttk.Label(hdr, text=f"{len(records)} record(s)  •  {pct}", foreground=TEXT_MUTED).pack(side="left")
+
+        tf = ttk.Frame(win)
+        tf.pack(fill="both", expand=True, padx=12, pady=(0, 4))
+        tf.rowconfigure(0, weight=1)
+        tf.columnconfigure(0, weight=1)
+        tree = ttk.Treeview(
+            tf,
+            columns=("date", "course_code", "course_name", "check_in_time", "status"),
+            show="headings",
+        )
+        sb = ttk.Scrollbar(tf, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=sb.set)
+        for col, title, w, stretch in [
+            ("date", "Date", 90, False),
+            ("course_code", "Code", 70, False),
+            ("course_name", "Course", 180, True),
+            ("check_in_time", "Time", 70, False),
+            ("status", "Status", 70, False),
+        ]:
+            tree.heading(col, text=title)
+            tree.column(col, width=w, minwidth=50, stretch=stretch)
+        for r in sorted(records, key=lambda x: (x.attendance_date, x.check_in_time), reverse=True):
+            tree.insert("", "end", values=(r.attendance_date, r.course_code, r.course_name, r.check_in_time, r.status))
+        if not records:
+            tree.insert("", "end", values=("—", "—", "No attendance records found.", "—", "—"))
+        tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+        ttk.Button(win, text="Close", command=win.destroy).pack(pady=(0, 10))
+
+    def view_enrolled_for_selected_course(self) -> None:
+        """Show enrolled students for the course selected in the enrollment form."""
+        course_id = self._selected_lookup_id(self.course_lookup, self.enrollment_course_var.get())
+        if course_id is None:
+            messagebox.showwarning("No Course", "Select a course from the dropdown first.")
+            return
+        course = self.service.get_course(course_id)
+        students = self.service.list_students_by_course(course_id)
+        win = tk.Toplevel(self)
+        win.title(f"Enrolled — {course.course_code}: {course.course_name}" if course else "Enrolled Students")
+        win.geometry("480x340")
+        win.configure(bg=SURFACE_BG)
+        ttk.Label(win, text=f"{len(students)} student(s) enrolled", foreground=TEXT_MUTED).pack(
+            anchor="w", padx=12, pady=(10, 4))
+        tf = ttk.Frame(win)
+        tf.pack(fill="both", expand=True, padx=12, pady=(0, 4))
+        tf.rowconfigure(0, weight=1)
+        tf.columnconfigure(0, weight=1)
+        tree = ttk.Treeview(tf, columns=("student_code", "full_name", "department"), show="headings")
+        sb = ttk.Scrollbar(tf, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=sb.set)
+        for col, title in [("student_code", "Student ID"), ("full_name", "Full Name"), ("department", "Department")]:
+            tree.heading(col, text=title)
+            tree.column(col, stretch=True, minwidth=80)
+        for student in students:
+            tree.insert("", "end", values=(student.student_code, student.full_name, student.department))
+        if not students:
+            tree.insert("", "end", values=("—", "No students enrolled yet.", ""))
+        tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+        ttk.Button(win, text="Close", command=win.destroy).pack(pady=(0, 10))
+
+    def _overview_start_attendance(self) -> None:
+        """From the overview tab, switch to attendance tab with the selected course pre-loaded."""
+        selected = self._get_selected_tree_item(self.instructor_course_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select a course row first.")
+            return
+        course = self.service.get_course(int(selected))
+        if course is None:
+            return
+        label = f"{course.course_code} - {course.course_name}"
+        if label in self.my_course_lookup:
+            self.instructor_attendance_course_var.set(label)
+            self.refresh_instructor_roster()
+        self.main_notebook.select(self.instructor_attendance_tab)
+
+    def _overview_view_enrolled(self) -> None:
+        """From the overview tab, show enrolled students for the selected course."""
+        selected = self._get_selected_tree_item(self.instructor_course_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select a course row first.")
+            return
+        course = self.service.get_course(int(selected))
+        if course is None:
+            return
+        students = self.service.list_students_by_course(int(selected))
+        win = tk.Toplevel(self)
+        win.title(f"Enrolled — {course.course_code}: {course.course_name}")
+        win.geometry("480x340")
+        win.configure(bg=SURFACE_BG)
+        ttk.Label(win, text=f"{len(students)} student(s) enrolled", foreground=TEXT_MUTED).pack(
+            anchor="w", padx=12, pady=(10, 4))
+        tf = ttk.Frame(win)
+        tf.pack(fill="both", expand=True, padx=12, pady=(0, 4))
+        tf.rowconfigure(0, weight=1)
+        tf.columnconfigure(0, weight=1)
+        tree = ttk.Treeview(tf, columns=("student_code", "full_name", "department"), show="headings")
+        sb = ttk.Scrollbar(tf, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=sb.set)
+        for col, title in [("student_code", "Student ID"), ("full_name", "Full Name"), ("department", "Department")]:
+            tree.heading(col, text=title)
+            tree.column(col, stretch=True, minwidth=80)
+        for student in students:
+            tree.insert("", "end", values=(student.student_code, student.full_name, student.department))
+        if not students:
+            tree.insert("", "end", values=("—", "No students enrolled yet.", ""))
+        tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+        ttk.Button(win, text="Close", command=win.destroy).pack(pady=(0, 10))
+
+    def mark_student_present_manually(self) -> None:
+        """Manually mark the selected roster student as present for today."""
+        if self.session is None or self.session.user_id is None:
+            return
+        selected = self._get_selected_tree_item(self.instructor_roster_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select a student from the roster first.")
+            return
+        course_id = self._selected_lookup_id(
+            self.my_course_lookup, self.instructor_attendance_course_var.get()
+        )
+        if course_id is None:
+            messagebox.showerror("No Course", "Select a course before marking attendance.")
+            return
+        # Get student by code (iid is student_code value from roster)
+        student_code = self.instructor_roster_tree.item(selected, "values")[0]
+        student = self.service.database.get_student_by_code(student_code)
+        if student is None:
+            messagebox.showerror("Error", "Student record not found.")
+            return
+        created = self.service.database.mark_attendance(
+            student.id, course_id, self.session.user_id
+        )
+        if created:
+            # Add to summary tree
+            for item in self.instructor_summary_tree.get_children():
+                if self.instructor_summary_tree.item(item, "values")[0] == "…":
+                    self.instructor_summary_tree.delete(item)
+            self.instructor_summary_tree.insert("", "end", values=(
+                student.student_code, student.full_name,
+                self.instructor_attendance_course_var.get().split(" - ")[0],
+                "Present (manual)", "—",
+            ))
+            self.refresh_instructor_dashboard()
+            self.set_status(f"Manually marked {student.full_name} as present.")
+            messagebox.showinfo("Marked Present", f"{student.full_name} marked present for today.")
+        else:
+            messagebox.showinfo("Already Marked", f"{student.full_name} is already marked present today.")
+
+    def delete_attendance_record(self) -> None:
+        """Delete the selected attendance record from the admin reports table."""
+        selected = self._get_selected_tree_item(self.admin_report_tree)
+        if not selected:
+            messagebox.showwarning("No Selection", "Select an attendance record row first.")
+            return
+        values = self.admin_report_tree.item(selected, "values")
+        student_name = values[1] if len(values) > 1 else "this record"
+        if not messagebox.askyesno(
+            "Delete Record",
+            f"Permanently delete the attendance record for {student_name}?\nThis cannot be undone.",
+        ):
+            return
+        try:
+            self.service.delete_attendance_record(int(selected))
+            self.refresh_admin_reports()
+            self.refresh_admin_dashboard()
+            self.set_status("Attendance record deleted.")
+        except Exception as exc:
+            messagebox.showerror("Delete Error", str(exc))
+
+    def export_admin_absent_report(self) -> None:
+        """Export the absent students list for the current admin report filters."""
+        try:
+            date_from = self._validate_date(self.admin_report_date_var.get())
+            date_to = self._validate_date(self.admin_report_date_to_var.get())
+        except ValueError:
+            messagebox.showerror("Invalid Date", "Use YYYY-MM-DD format.")
+            return
+        course_id = self._selected_lookup_id(self.course_lookup, self.admin_report_course_var.get())
+        instructor_id = self._selected_lookup_id(self.instructor_lookup, self.admin_report_instructor_var.get())
+        summary = self._date_range_summaries(date_from, date_to, course_id, instructor_id)
+        if not summary.absentees:
+            messagebox.showinfo("No Data", "No absent students to export.")
+            return
+        label = date_from if date_from == date_to else f"{date_from}_to_{date_to}"
+        path = filedialog.asksaveasfilename(
+            defaultextension=".csv",
+            filetypes=[("CSV files", "*.csv")],
+            initialfile=f"absent_{label}.csv",
+        )
+        if not path:
+            return
+        import csv as _csv
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = _csv.writer(f)
+            w.writerow(["Student ID", "Full Name", "Department", "Email"])
+            for s in summary.absentees:
+                w.writerow([s.student_code, s.full_name, s.department, s.email])
+        messagebox.showinfo("Exported", f"Absent students exported to:\n{path}")
+        self.set_status("Absent students CSV exported.")
+
+    def export_instructor_absent_report(self) -> None:
+        """Export the absent students list for the current instructor report filters."""
+        if self.session is None or self.session.user_id is None:
+            return
+        try:
+            date_from = self._validate_date(self.instructor_report_date_var.get())
+            date_to = self._validate_date(self.instructor_report_date_to_var.get())
+        except ValueError:
+            messagebox.showerror("Invalid Date", "Use YYYY-MM-DD format.")
+            return
+        course_id = self._selected_lookup_id(self.my_course_lookup, self.instructor_report_course_var.get())
+        summary = self._date_range_summaries(date_from, date_to, course_id, self.session.user_id)
+        if not summary.absentees:
+            messagebox.showinfo("No Data", "No absent students to export.")
+            return
+        label = date_from if date_from == date_to else f"{date_from}_to_{date_to}"
+        path = filedialog.asksaveasfilename(
+            defaultextension=".csv",
+            filetypes=[("CSV files", "*.csv")],
+            initialfile=f"absent_{label}.csv",
+        )
+        if not path:
+            return
+        import csv as _csv
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = _csv.writer(f)
+            w.writerow(["Student ID", "Full Name", "Department", "Email"])
+            for s in summary.absentees:
+                w.writerow([s.student_code, s.full_name, s.department, s.email])
+        messagebox.showinfo("Exported", f"Absent students exported to:\n{path}")
+        self.set_status("Absent students CSV exported.")
+
 
 def launch_app() -> None:
     ensure_directories()
@@ -2352,3 +2852,4 @@ def launch_app() -> None:
     service = AttendanceService(database, face_engine)
     app = AttendanceApp(service)
     app.mainloop()
+
